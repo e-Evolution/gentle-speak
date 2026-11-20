@@ -36,7 +36,8 @@ function readWav(file) {
   let stat;
   try { stat = fs.statSync(file); } catch { throw Error('wav-missing'); }
   if (!stat.isFile() || stat.size > MAX_WAV_BYTES) throw Error('wav');
-  const b = fs.readFileSync(file);
+  let b;
+  try { b = fs.readFileSync(file); } catch { throw Error('wav'); }
   if (b.length < 44 || b.toString('latin1', 0, 4) !== 'RIFF' || b.toString('latin1', 8, 12) !== 'WAVE') throw Error('wav');
   let at = 12, rate = 0, fmt = false, data;
   while (at + 8 <= b.length) {
@@ -77,6 +78,7 @@ function causeOf(error) {
 const INTERNAL_CAUSES = {
   'wav-missing': 'audio part missing', wav: 'audio part unreadable', timeout: 'output device stopped responding', device: 'no output device',
   format: 'unsupported output format', invalid: 'voice or audio runtime files missing', audio: 'no audio produced',
+  'runtime-load': 'audio runtime could not load',
 };
 function internalCause(error) {
   const key = error?.message;
@@ -98,6 +100,8 @@ function runSpeakWorker(io) {
     const finish = code => { if (closed) return; closed = true; epoch++; queue = []; cancelWork(); io.input.off('data', onData); io.input.off('end', onEnd); io.exit(code); resolve(); };
     const fail = code => { send('error', { code }); finish(1); };
     const stop = () => { epoch++; queue = []; cancelWork(); send('stopped'); };
+    // A native module that fails to load reports a fixed cause instead of its path-laden loader message.
+    const load = file => { try { return io.loadModule(file); } catch { throw Error('runtime-load'); } };
     const run = async () => {
       if (active || closed || !queue.length) return;
       active = true;
@@ -110,7 +114,7 @@ function runSpeakWorker(io) {
         if (m.type === 'play') {
           if (!fs.statSync(cpalPath).isFile()) throw Error('invalid');
           audio = readWav(m.wav);
-          cpal = io.loadModule(cpalPath);
+          cpal = load(cpalPath);
         } else {
         const ttsPath = path.join(m.runtime, SHERPA);
         const modelPath = path.join(m.model.root, m.model.name);
@@ -118,8 +122,8 @@ function runSpeakWorker(io) {
         const dataDir = path.join(m.model.root, 'espeak-ng-data');
         for (const p of [ttsPath, cpalPath, modelPath, tokens]) if (!fs.statSync(p).isFile()) throw Error('invalid');
         if (!fs.statSync(dataDir).isDirectory()) throw Error('invalid');
-        const { OfflineTts } = io.loadModule(ttsPath);
-        cpal = io.loadModule(cpalPath);
+        const { OfflineTts } = load(ttsPath);
+        cpal = load(cpalPath);
         const tts = new OfflineTts({ model: { vits: { model: modelPath, tokens, dataDir, lengthScale: 1 / m.speed } }, numThreads: 2, provider: 'cpu' });
         // Native synthesis may never settle; cancellation releases the queue and ignores late results.
         audio = await Promise.race([

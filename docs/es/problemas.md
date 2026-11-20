@@ -77,7 +77,8 @@ El aviso `<voice> unavailable (Audio playback failed: <cause>); speaking with th
 - `output device stopped responding`: la salida dejó de pedir audio durante 3 segundos después del final de una parte, normalmente mientras cambiaba el dispositivo o se activaban unos auriculares Bluetooth. Vuelve a reproducir.
 - `audio part missing` o `audio part unreadable`: una parte sintetizada se borró o se dañó antes de reproducirse.
 - `no output device` o `unsupported output format`: elige otra salida en Ajustes del Sistema → Sonido.
-- `voice or audio runtime files missing`: ejecuta `/speak doctor`.
+- `voice or audio runtime files missing` o `audio runtime could not load`: ejecuta `/speak doctor`.
+- `no audio produced`: la parte no tenía audio; vuelve a reproducir.
 - `too many queued parts`: no debería ocurrir; la extensión envía las partes de una respuesta larga de a pocas. Repórtalo con la longitud de la respuesta.
 
 ### `/reload` hace que Gentle Shell se cierre de golpe

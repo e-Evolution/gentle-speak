@@ -711,6 +711,132 @@ test('S19: a playback failure with parts still waiting for the window deletes th
   } finally { d.close(); }
 });
 
+// S19 regression probes from the independent verification of 804d4fd (L148).
+const inFlightOf = (a: any, doneCount: number) => a.writes.length - doneCount;
+
+test('S19 (verify P1): window + adopted prepare onPart + remainder synthesis interleaved: strict order, never > QWEN_AUDIO_WINDOW in flight', async () => {
+  const d = direct();
+  try {
+    const initial = await preparedMany(d, QWEN_AUDIO_WINDOW + 2);
+    const second = d.qwen.prepare({ ...d.base, text: 'Dos.' });
+    await until(() => d.synths().length === 2);
+    const b: string[] = [d.chunk(d.pythons[0], 2, 0), d.chunk(d.pythons[0], 2, 1)]; // finished before adoption (replayed via onPart)
+    const run = d.qwen.speakPrepared({ ...d.base, wavs: initial, inflight: second.handle, remainderText: 'Tres.', runtime: '/rt' });
+    await until(() => d.audios[0]?.writes.length === QWEN_AUDIO_WINDOW);
+    await tickMany(); assert.equal(d.audios[0].writes.length, QWEN_AUDIO_WINDOW);
+    let done = 0; const a = d.audios[0];
+    const ack = async () => { a.emit({ schema: AS, type: 'done', id: a.writes[done].id }); done++; await tickMany(); assert.ok(inFlightOf(a, done) <= QWEN_AUDIO_WINDOW, 'window'); };
+    await ack();
+    b.push(d.chunk(d.pythons[0], 2, 2)); await tickMany();       // part arrives while window full
+    await ack(); await ack();
+    b.push(d.chunk(d.pythons[0], 2, 3)); await tickMany();
+    d.pythons[0].emit({ schema: QS, type: 'done', id: 2 });
+    await until(() => d.synths().length === 3);
+    const c: string[] = [];
+    for (let s = 0; s < 6; s++) { c.push(d.chunk(d.pythons[0], 3, s)); await tickMany(); if (s % 2) await ack(); }
+    d.pythons[0].emit({ schema: QS, type: 'done', id: 3 }); await tickMany();
+    let resolved = false; run.then(() => { resolved = true; });
+    const expected = [...initial, ...b, ...c];
+    while (done < expected.length) { assert.equal(resolved, false, `resolved early at done ${done}`); await ack(); }
+    assert.deepEqual(await run, { ok: true });
+    assert.deepEqual(a.writes.map((w: any) => w.wav), expected, 'strict order');
+    assert.equal(expected.some(existsSync), false);
+  } finally { d.close(); }
+});
+
+test('S19 (verify P2): done for an unknown or repeated id sends nothing from the waiting list', async () => {
+  const d = direct();
+  try {
+    const wavs = await preparedMany(d, QWEN_AUDIO_WINDOW + 3);
+    const run = d.qwen.speakPrepared({ ...d.base, wavs, remainderText: '', runtime: '/rt' });
+    const a = () => d.audios[0];
+    await until(() => a()?.writes.length === QWEN_AUDIO_WINDOW);
+    a().emit({ schema: AS, type: 'done', id: 99999 }); await tickMany();
+    assert.equal(a().writes.length, QWEN_AUDIO_WINDOW, 'unknown id: no send');
+    const first = a().writes[0].id;
+    a().emit({ schema: AS, type: 'done', id: first }); await tickMany();
+    assert.equal(a().writes.length, QWEN_AUDIO_WINDOW + 1);
+    a().emit({ schema: AS, type: 'done', id: first }); await tickMany();
+    assert.equal(a().writes.length, QWEN_AUDIO_WINDOW + 1, 'repeated id: no send');
+    for (const w of a().writes.slice(1)) a().emit({ schema: AS, type: 'done', id: w.id });
+    await tickMany();
+    for (let i = QWEN_AUDIO_WINDOW + 1; i < wavs.length; i++) { a().emit({ schema: AS, type: 'done', id: a().writes[i].id }); await tickMany(); }
+    assert.deepEqual(await run, { ok: true });
+    assert.deepEqual(a().writes.map((w: any) => w.wav), wavs);
+  } finally { d.close(); }
+});
+
+test('S19 (verify P3): stop while parts wait deletes all of them and sends nothing more', async () => {
+  const d = direct();
+  try {
+    const wavs = await preparedMany(d, QWEN_AUDIO_WINDOW + 4);
+    const run = d.qwen.speakPrepared({ ...d.base, wavs, remainderText: '', runtime: '/rt' });
+    await until(() => d.audios[0]?.writes.length === QWEN_AUDIO_WINDOW);
+    d.qwen.stop(false);
+    const out = await run; assert.equal(out.ok, false); assert.equal((out as any).cancelled, true);
+    await tickMany();
+    assert.equal(d.audios[0].writes.length, QWEN_AUDIO_WINDOW);
+    assert.equal(wavs.some(existsSync), false);
+    assert.ok(d.audios[0].child.killed >= 1);
+  } finally { d.close(); }
+});
+
+test('S19 (verify P4): playId continues across utterances; a late done on the old audio child does not touch the next utterance', async () => {
+  const d = direct();
+  try {
+    const wavs1 = await preparedMany(d, QWEN_AUDIO_WINDOW + 2);
+    const prep2 = d.qwen.prepare({ ...d.base, text: 'Otro.' });
+    await until(() => d.synths().length === 2);
+    const wavs2 = Array.from({ length: QWEN_AUDIO_WINDOW + 2 }, (_, s) => d.chunk(d.pythons[0], 2, s));
+    d.pythons[0].emit({ schema: QS, type: 'done', id: 2 }); await prep2;
+    const run1 = d.qwen.speakPrepared({ ...d.base, wavs: wavs1, remainderText: '', runtime: '/rt' });
+    await until(() => d.audios[0]?.writes.length === QWEN_AUDIO_WINDOW);
+    const ids1 = d.audios[0].writes.map((w: any) => w.id);
+    const run2 = d.qwen.speakPrepared({ ...d.base, wavs: wavs2, remainderText: '', runtime: '/rt' });
+    assert.equal((await run1).ok, false);
+    await until(() => d.audios[1]?.writes.length === QWEN_AUDIO_WINDOW);
+    const ids2 = d.audios[1].writes.map((w: any) => w.id);
+    assert.ok(Math.min(...ids2) > Math.max(...ids1), `ids continue: ${ids1} -> ${ids2}`);
+    for (const id of ids1) d.audios[0].emit({ schema: AS, type: 'done', id }); // late traffic on the killed child
+    for (const id of ids2) d.audios[0].emit({ schema: AS, type: 'done', id });
+    await tickMany();
+    assert.equal(d.audios[1].writes.length, QWEN_AUDIO_WINDOW, 'old child traffic never advances the new window');
+    for (let i = 0; i < wavs2.length; i++) { d.audios[1].emit({ schema: AS, type: 'done', id: d.audios[1].writes[i].id }); await tickMany(); }
+    assert.deepEqual(await run2, { ok: true });
+    assert.deepEqual(d.audios[1].writes.map((w: any) => w.wav), wavs2);
+    assert.equal([...wavs1, ...wavs2].some(existsSync), false);
+  } finally { d.close(); }
+});
+
+test('S19 (verify P5): an audio-worker exit while parts wait deletes the waiting parts', async () => {
+  const d = direct();
+  try {
+    const wavs = await preparedMany(d, QWEN_AUDIO_WINDOW + 3);
+    const run = d.qwen.speakPrepared({ ...d.base, wavs, remainderText: '', runtime: '/rt' });
+    await until(() => d.audios[0]?.writes.length === QWEN_AUDIO_WINDOW);
+    d.audios[0].child.emit('exit', 1);
+    assert.deepEqual(await run, { ok: false, message: 'Audio worker exited before playback finished.' });
+    assert.equal(wavs.some(existsSync), false);
+  } finally { d.close(); }
+});
+
+test('S19 (verify P6): plain speak with many synthesized chunks: window holds, synth done before audio done waits for every waiting part', async () => {
+  const d = direct();
+  try {
+    const run = d.qwen.speak({ ...d.base, text: 'Muy largo.', runtime: '/rt' } as any);
+    await readyOne(d);
+    const c = Array.from({ length: 3 * QWEN_AUDIO_WINDOW }, (_, s) => d.chunk(d.pythons[0], 1, s));
+    d.pythons[0].emit({ schema: QS, type: 'done', id: 1 });
+    await until(() => d.audios[0]?.writes.length === QWEN_AUDIO_WINDOW); await tickMany();
+    assert.equal(d.audios[0].writes.length, QWEN_AUDIO_WINDOW);
+    let resolved = false; run.then(() => { resolved = true; });
+    for (let i = 0; i < c.length; i++) { assert.equal(resolved, false); d.audios[0].emit({ schema: AS, type: 'done', id: d.audios[0].writes[i].id }); await tickMany(); }
+    assert.deepEqual(await run, { ok: true });
+    assert.deepEqual(d.audios[0].writes.map((w: any) => w.wav), c);
+    assert.equal(c.some(existsSync), false);
+  } finally { d.close(); }
+});
+
 test('a prepare requested while a speak runs waits for it: the worker is never given two requests at once', async () => {
   const d = direct();
   try {

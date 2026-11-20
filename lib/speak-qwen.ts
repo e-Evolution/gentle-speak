@@ -295,7 +295,7 @@ export function createQwenSpeech(deps: QwenSpeechDeps) {
         }, () => finish({ ok: false, message: 'Invalid audio worker response.' })));
         return child;
       };
-      const play = (wav: string) => { if (pending.size >= QWEN_AUDIO_WINDOW) waiting.push(wav); else send(wav); };
+      const play = (wav: string) => { if (waiting.length || pending.size >= QWEN_AUDIO_WINDOW) waiting.push(wav); else send(wav); };
       const send = (wav: string) => {
         const pid = ++playId;
         pending.set(pid, wav);

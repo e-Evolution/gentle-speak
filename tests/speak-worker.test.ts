@@ -15,7 +15,7 @@ import './helpers/guard-real-home.ts';
 import assert from 'node:assert/strict';
 import { test, mock } from 'node:test';
 import { PassThrough } from 'node:stream';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, rm, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -396,4 +396,43 @@ test('S19: a device that stops calling back times out with a named cause, and a 
     assert.deepEqual(flood.lines, [{ schema, type: 'error', code: 'queue-full', id: 66, cause: 'too many queued parts' }]);
     flood.send({ schema, type: 'shutdown' }); await flood.done;
   } finally { mock.timers.reset(); }
+}));
+
+// S19 regression probes from the independent verification of 804d4fd (L148).
+const streamCpal = (onBuild: (cb: any, onErr: any) => any) => ({ SampleFormat: { F32: 'f32' }, defaultHost() { return { close() {}, defaultOutputDevice() { return {
+  defaultOutputConfig: () => ({ sampleFormat: () => 'f32', config: () => ({ channels: 1, sampleRate: 16000 }) }),
+  supportedOutputConfigs() { return []; }, buildOutputStream(_c: any, _f: any, cb: any, onErr: any) { return onBuild(cb, onErr); }, close() {} }; } }; } });
+const firstLine = async (h: ReturnType<typeof harness>) => { for (let i = 0; i < 20 && !h.lines.length; i++) await tick(); return h.lines[0]; };
+test('S19 (verify W1): every playback error line carries a non-empty, path-free cause', async () => playFixture(async (runtime, dir) => {
+  const wav = join(dir, 'a.wav'); await writeFile(wav, wavBytes([1000, -1000]));
+  const cases: Array<[string, () => any, string | RegExp]> = [
+    ['native load fails', () => { throw Object.assign(Error(`dlopen(${runtime}/x.node, 1): image not found`), { code: 'ERR_DLOPEN_FAILED' }); }, 'audio runtime could not load'],
+    ['stream error with no error object', () => streamCpal((_cb, onErr) => ({ play() { onErr(undefined); }, close() {} })), /./],
+    ['stream error whose message is only a path', () => streamCpal((_cb, onErr) => ({ play() { onErr(Error('/dev/x')); }, close() {} })), /./],
+    ['no default device', () => ({ SampleFormat: { F32: 'f32' }, defaultHost() { return { close() {}, defaultOutputDevice() { return null; } }; } }), 'no output device'],
+  ];
+  for (const [name, load, want] of cases) {
+    const h = harness(load); h.send(play(wav, runtime, 1));
+    const line = await firstLine(h);
+    assert.equal(line?.type, 'error', name);
+    assert.equal(typeof line.cause, 'string', name); assert.ok(line.cause.length > 0, name);
+    if (typeof want === 'string') assert.equal(line.cause, want, name); else assert.match(line.cause, want, name);
+    assert.doesNotMatch(line.cause, /\//, `${name}: no path leaks`);
+    h.send({ schema, type: 'shutdown' }); await h.done;
+  }
+}));
+test('S19 (verify W2): a WAV that cannot be read is reported as an unreadable part', { skip: process.getuid?.() === 0 }, async () => playFixture(async (runtime, dir) => {
+  const wav = join(dir, 'locked.wav'); await writeFile(wav, wavBytes([1000])); await chmod(wav, 0);
+  try {
+    const h = harness(() => { throw Error('should not load'); }); h.send(play(wav, runtime, 7));
+    assert.deepEqual(await firstLine(h), { schema, type: 'error', code: 'playback', id: 7, cause: 'audio part unreadable' });
+    h.send({ schema, type: 'shutdown' }); await h.done;
+  } finally { await chmod(wav, 0o600); }
+}));
+test('S19 (verify W3): a missing audio runtime reports the runtime cause', async () => playFixture(async (runtime, dir) => {
+  const wav = join(dir, 'a.wav'); await writeFile(wav, wavBytes([1000]));
+  await rm(join(runtime, 'node_modules'), { recursive: true });
+  const h = harness(() => { throw Error('should not load'); }); h.send(play(wav, runtime, 3));
+  assert.deepEqual(await firstLine(h), { schema, type: 'error', code: 'playback', id: 3, cause: 'voice or audio runtime files missing' });
+  h.send({ schema, type: 'shutdown' }); await h.done;
 }));

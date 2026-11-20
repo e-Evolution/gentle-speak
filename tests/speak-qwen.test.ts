@@ -16,6 +16,8 @@ import { assertMode } from './helpers/platform.ts';
 import assert from 'node:assert/strict';
 import { test, mock } from 'node:test';
 import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { createRequire } from 'node:module';
 import { existsSync, readdirSync, mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, basename } from 'node:path';
@@ -709,6 +711,49 @@ test('S19: a playback failure with parts still waiting for the window deletes th
     assert.equal(d.audios[0].writes.length, QWEN_AUDIO_WINDOW, 'waiting parts are never sent');
     assert.equal(wavs.some(existsSync), false, 'sent and waiting parts are all deleted');
   } finally { d.close(); }
+});
+
+test('S19: a long prepared reply plays every part through the real audio worker without a queue-full refusal', async () => {
+  const require = createRequire(import.meta.url);
+  const { runSpeakWorker } = require('../scripts/speak-worker.cjs');
+  const runtime = mkdtempSync(join(tmpdir(), 'speak-qwen-rt-'));
+  mkdirSync(join(runtime, 'node_modules', 'node-cpal'), { recursive: true }); writeFileSync(join(runtime, 'node_modules', 'node-cpal', 'index.js'), 'mock');
+  const played: number[] = [], replies: any[] = [];
+  const cpal = { SampleFormat: { F32: 'f32' }, defaultHost() { return { close() {}, defaultOutputDevice() { return {
+    defaultOutputConfig: () => ({ sampleFormat: () => 'f32', config: () => ({ channels: 1, sampleRate: 16000 }) }),
+    supportedOutputConfigs() { return []; },
+    buildOutputStream(_c: any, _f: any, callback: any) { return { play() { played.push(1); setImmediate(() => { callback(new Float32Array(8)); callback(new Float32Array(8)); }); }, close() {} }; },
+    close() {} }; } }; } };
+  const root = mkdtempSync(join(tmpdir(), 'speak-qwen-e2e-'));
+  const pythons: Array<ReturnType<typeof fakeChild>> = [];
+  const qwen = createQwenSpeech({ tmpRoot: root, spawnPython: () => { const p = fakeChild(); pythons.push(p); return p.child; }, spawnAudio: () => {
+    const input = new PassThrough();
+    const child: any = Object.assign(new EventEmitter(), { stdin: { write: (line: string) => input.write(line) }, stdout: new EventEmitter(), stderr: new EventEmitter(), kill() { input.end(); return true; } });
+    runSpeakWorker({ input, write: (line: string) => { replies.push(JSON.parse(line)); child.stdout.emit('data', line); }, exit: () => {}, loadModule: () => cpal });
+    return child;
+  } });
+  try {
+    const parts = 70;
+    const prep = qwen.prepare({ python: '/fake/python3', ref: '/ref.wav', refText: 'ref', speed: 1, text: 'Largo.' });
+    await until(() => pythons.length === 1); pythons[0].emit({ schema: QS, type: 'ready' });
+    await until(() => pythons[0].writes.some(w => w.type === 'synth'));
+    const outDir = pythons[0].writes.find(w => w.type === 'synth').outDir;
+    const pcm = Buffer.alloc(4); pcm.writeInt16LE(1000, 0); pcm.writeInt16LE(-1000, 2);
+    const header = Buffer.alloc(44);
+    header.write('RIFF', 0); header.writeUInt32LE(36 + pcm.length, 4); header.write('WAVE', 8); header.write('fmt ', 12); header.writeUInt32LE(16, 16);
+    header.writeUInt16LE(1, 20); header.writeUInt16LE(1, 22); header.writeUInt32LE(16000, 24); header.writeUInt32LE(32000, 28); header.writeUInt16LE(2, 32); header.writeUInt16LE(16, 34);
+    header.write('data', 36); header.writeUInt32LE(pcm.length, 40);
+    const wavs = Array.from({ length: parts }, (_, seq) => {
+      const wav = join(outDir, `chunk-1-${seq}.wav`); writeFileSync(wav, Buffer.concat([header, pcm]));
+      pythons[0].emit({ schema: QS, type: 'chunk', id: 1, seq, wav, seconds: 2 }); return wav;
+    });
+    pythons[0].emit({ schema: QS, type: 'done', id: 1 });
+    const prepared = await prep; assert.equal(prepared.ok, true);
+    assert.deepEqual(await qwen.speakPrepared({ python: '/fake/python3', ref: '/ref.wav', refText: 'ref', speed: 1, wavs, remainderText: '', runtime }), { ok: true });
+    assert.equal(played.length, parts, 'every part reached the output device');
+    assert.deepEqual(replies.filter(r => r.type === 'error'), [], 'no queue-full or playback error');
+    assert.equal(wavs.some(existsSync), false);
+  } finally { qwen.dispose(); rmSync(root, { recursive: true, force: true }); rmSync(runtime, { recursive: true, force: true }); }
 });
 
 // S19 regression probes from the independent verification of 804d4fd (L148).

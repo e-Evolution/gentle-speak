@@ -166,7 +166,7 @@ test('shutdown is bounded even when synthesis never resolves', async () => fixtu
 }));
 test('malformed request rejects with closed error and never loads', async () => {
   const h = harness(); h.send({ schema, type: 'speak', text: 'hola', runtime: '../../unsafe' }); await h.done;
-  assert.deepEqual(h.lines, [{ schema, type: 'error', code: 'invalid-request' }]); assert.deepEqual(h.exits, [1]);
+  assert.deepEqual(h.lines, [{ schema, type: 'error', code: 'invalid-request', cause: 'invalid request' }]); assert.deepEqual(h.exits, [1]);
 });
 
 // ---- play message (T11): PCM16 mono WAV through the same cpal output path ----
@@ -207,7 +207,7 @@ test('play rejects a non-absolute or unnormalized path before touching the file 
   for (const wav of ['relative.wav', '/tmp/../etc/a.wav']) {
     const h = harness(() => { throw Error('unexpected load'); });
     h.send(play(wav, runtime)); await tick();
-    assert.deepEqual(h.lines, [{ schema, type: 'error', code: 'invalid-request' }]);
+    assert.deepEqual(h.lines, [{ schema, type: 'error', code: 'invalid-request', cause: 'invalid request' }]);
     assert.deepEqual(h.exits, [1]); await h.done;
   }
 }));
@@ -215,7 +215,7 @@ test('play rejects extra keys, bad speed and bad id like speak does', async () =
   for (const bad of [{ ...play(join(dir, 'a.wav'), runtime), extra: 1 }, play(join(dir, 'a.wav'), runtime, 1, 9), play(join(dir, 'a.wav'), runtime, -1)]) {
     const h = harness(() => { throw Error('unexpected load'); });
     h.send(bad); await tick();
-    assert.deepEqual(h.lines, [{ schema, type: 'error', code: 'invalid-request' }]); await h.done;
+    assert.deepEqual(h.lines, [{ schema, type: 'error', code: 'invalid-request', cause: 'invalid request' }]); await h.done;
   }
 }));
 test('play reports a playback error for non-WAV bytes, unsupported format, bad rate and oversize duration, without crashing', async () => playFixture(async (runtime, dir) => {
@@ -406,7 +406,7 @@ const firstLine = async (h: ReturnType<typeof harness>) => { for (let i = 0; i <
 test('S19 (verify W1): every playback error line carries a non-empty, path-free cause', async () => playFixture(async (runtime, dir) => {
   const wav = join(dir, 'a.wav'); await writeFile(wav, wavBytes([1000, -1000]));
   const cases: Array<[string, () => any, string | RegExp]> = [
-    ['native load fails', () => { throw Object.assign(Error(`dlopen(${runtime}/x.node, 1): image not found`), { code: 'ERR_DLOPEN_FAILED' }); }, 'audio runtime could not load'],
+    ['native load fails', () => { throw Object.assign(Error(`dlopen(${runtime}/x.node, 1): image not found`), { code: 'ERR_DLOPEN_FAILED' }); }, /^audio runtime could not load \(ERR_DLOPEN_FAILED\b.*image not found\)$/],
     ['stream error with no error object', () => streamCpal((_cb, onErr) => ({ play() { onErr(undefined); }, close() {} })), /./],
     ['stream error whose message is only a path', () => streamCpal((_cb, onErr) => ({ play() { onErr(Error('/dev/x')); }, close() {} })), /./],
     ['no default device', () => ({ SampleFormat: { F32: 'f32' }, defaultHost() { return { close() {}, defaultOutputDevice() { return null; } }; } }), 'no output device'],
@@ -434,5 +434,25 @@ test('S19 (verify W3): a missing audio runtime reports the runtime cause', async
   await rm(join(runtime, 'node_modules'), { recursive: true });
   const h = harness(() => { throw Error('should not load'); }); h.send(play(wav, runtime, 3));
   assert.deepEqual(await firstLine(h), { schema, type: 'error', code: 'playback', id: 3, cause: 'voice or audio runtime files missing' });
+  h.send({ schema, type: 'shutdown' }); await h.done;
+}));
+
+// Review follow-ups on T67 (L150): each cause matches what actually failed.
+test('S19: a part path that exists but cannot be inspected reads as unreadable, and only a missing part reads as missing', async () => playFixture(async (runtime, dir) => {
+  const file = join(dir, 'file.wav'); await writeFile(file, wavBytes([1000]));
+  const cases: Array<[string, string]> = [[join(dir, 'gone.wav'), 'audio part missing'], [join(file, 'under-a-file.wav'), 'audio part unreadable']];
+  let id = 0;
+  for (const [wav, cause] of cases) {
+    const h = harness(() => { throw Error('should not load'); }); id++;
+    h.send(play(wav, runtime, id));
+    assert.deepEqual(await firstLine(h), { schema, type: 'error', code: 'playback', id, cause }, wav);
+    h.send({ schema, type: 'shutdown' }); await h.done;
+  }
+}));
+test('S19: a native error that carries a file-system style code is not reported as missing runtime files', async () => playFixture(async (runtime, dir) => {
+  const wav = join(dir, 'a.wav'); await writeFile(wav, wavBytes([1000, -1000]));
+  const h = harness(() => ({ SampleFormat: { F32: 'f32' }, defaultHost() { return { close() {}, defaultOutputDevice() { throw Object.assign(Error('Device busy'), { code: 'EBUSY' }); } }; } }));
+  h.send(play(wav, runtime, 4));
+  assert.deepEqual(await firstLine(h), { schema, type: 'error', code: 'playback', id: 4, cause: 'Device busy' });
   h.send({ schema, type: 'shutdown' }); await h.done;
 }));

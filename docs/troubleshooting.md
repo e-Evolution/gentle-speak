@@ -75,7 +75,7 @@ The warning `<voice> unavailable (Audio playback failed: <cause>); speaking with
 - `output device stopped responding`: the output stopped asking for audio for 3 seconds past the end of a part, usually while the device changed or a Bluetooth headset woke up. Speak again.
 - `audio part missing` or `audio part unreadable`: a synthesized part was deleted or damaged before it played.
 - `no output device` or `unsupported output format`: choose another output in System Settings → Sound.
-- `voice or audio runtime files missing` or `audio runtime could not load`: run `/speak doctor`.
+- `voice or audio runtime files missing` or `audio runtime could not load (<detail>)`: run `/speak doctor`. The detail, such as `ERR_DLOPEN_FAILED`, says why the audio module did not load.
 - `no audio produced`: the part held no audio; speak again.
 - `too many queued parts`: should not happen; the extension sends the parts of a long reply a few at a time. Report it with the reply length.
 

@@ -32,9 +32,12 @@ function parsePlay(m) {
   if (!exact(m, ['schema', 'type', 'id', 'wav', 'speed', 'runtime']) || m.schema !== SCHEMA || m.type !== 'play' || !Number.isSafeInteger(m.id) || m.id < 0 || !absolute(m.wav) || typeof m.speed !== 'number' || !Number.isFinite(m.speed) || m.speed < 0.5 || m.speed > 2 || !absolute(m.runtime)) throw Error('invalid-request');
   return m;
 }
+// Runtime and voice files: any stat failure means they are not usable.
+const isFile = p => { try { return fs.statSync(p).isFile(); } catch { return false; } };
+const isDirectory = p => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 function readWav(file) {
   let stat;
-  try { stat = fs.statSync(file); } catch { throw Error('wav-missing'); }
+  try { stat = fs.statSync(file); } catch (error) { throw Error(error?.code === 'ENOENT' ? 'wav-missing' : 'wav'); }
   if (!stat.isFile() || stat.size > MAX_WAV_BYTES) throw Error('wav');
   let b;
   try { b = fs.readFileSync(file); } catch { throw Error('wav'); }
@@ -82,8 +85,8 @@ const INTERNAL_CAUSES = {
 };
 function internalCause(error) {
   const key = error?.message;
+  if (key === 'runtime-load' && error.detail) return `${INTERNAL_CAUSES[key]} (${error.detail})`;
   if (typeof key === 'string' && Object.prototype.hasOwnProperty.call(INTERNAL_CAUSES, key)) return INTERNAL_CAUSES[key];
-  if (typeof error?.code === 'string' && /^E[A-Z]+$/.test(error.code)) return INTERNAL_CAUSES.invalid; // fs errors on the runtime or voice files
   return causeOf(error) || 'unknown error';
 }
 function runSpeakWorker(io) {
@@ -98,10 +101,17 @@ function runSpeakWorker(io) {
     };
     const cancelWork = () => { const cancel = cancelSynthesis; cancelSynthesis = undefined; cancel?.(); closeStream(); };
     const finish = code => { if (closed) return; closed = true; epoch++; queue = []; cancelWork(); io.input.off('data', onData); io.input.off('end', onEnd); io.exit(code); resolve(); };
-    const fail = code => { send('error', { code }); finish(1); };
+    const fail = code => { send('error', { code, cause: code.replace(/-/g, ' ') }); finish(1); };
     const stop = () => { epoch++; queue = []; cancelWork(); send('stopped'); };
-    // A native module that fails to load reports a fixed cause instead of its path-laden loader message.
-    const load = file => { try { return io.loadModule(file); } catch { throw Error('runtime-load'); } };
+    // A native module that fails to load reports a fixed cause plus a path-free detail (its code and the loader message without paths).
+    const load = file => {
+      try { return io.loadModule(file); }
+      catch (error) {
+        const code = typeof error?.code === 'string' && /^[A-Z][A-Z0-9_]{0,40}$/.test(error.code) ? error.code : '';
+        const detail = [code, causeOf(error).replace(/^[^A-Za-z]+/, '')].filter(Boolean).join(' ').slice(0, 80).trim();
+        throw Object.assign(Error('runtime-load'), { detail });
+      }
+    };
     const run = async () => {
       if (active || closed || !queue.length) return;
       active = true;
@@ -112,7 +122,7 @@ function runSpeakWorker(io) {
         const cpalPath = path.join(m.runtime, CPAL);
         let cpal, audio;
         if (m.type === 'play') {
-          if (!fs.statSync(cpalPath).isFile()) throw Error('invalid');
+          if (!isFile(cpalPath)) throw Error('invalid');
           audio = readWav(m.wav);
           cpal = load(cpalPath);
         } else {
@@ -120,8 +130,8 @@ function runSpeakWorker(io) {
         const modelPath = path.join(m.model.root, m.model.name);
         const tokens = path.join(m.model.root, 'tokens.txt');
         const dataDir = path.join(m.model.root, 'espeak-ng-data');
-        for (const p of [ttsPath, cpalPath, modelPath, tokens]) if (!fs.statSync(p).isFile()) throw Error('invalid');
-        if (!fs.statSync(dataDir).isDirectory()) throw Error('invalid');
+        for (const p of [ttsPath, cpalPath, modelPath, tokens]) if (!isFile(p)) throw Error('invalid');
+        if (!isDirectory(dataDir)) throw Error('invalid');
         const { OfflineTts } = load(ttsPath);
         cpal = load(cpalPath);
         const tts = new OfflineTts({ model: { vits: { model: modelPath, tokens, dataDir, lengthScale: 1 / m.speed } }, numThreads: 2, provider: 'cpu' });

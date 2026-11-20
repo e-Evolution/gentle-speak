@@ -70,6 +70,16 @@ Este mensaje significa que falló la síntesis con Qwen. Normalmente se debe a u
 
 La reproducción usa la frecuencia de muestreo propia del dispositivo y tolera los vaciados del búfer (xruns) que puede producir el Bluetooth. Aun así, puede que oigas pequeños cortes. Un fallo se indica con `Audio playback failed: <cause>` (falló la reproducción de audio, con su causa).
 
+### Una voz propia cambia a la voz del Mac
+
+El aviso `<voice> unavailable (Audio playback failed: <cause>); speaking with the Mac voice` indica qué falló:
+
+- `output device stopped responding`: la salida dejó de pedir audio durante 3 segundos después del final de una parte, normalmente mientras cambiaba el dispositivo o se activaban unos auriculares Bluetooth. Vuelve a reproducir.
+- `audio part missing` o `audio part unreadable`: una parte sintetizada se borró o se dañó antes de reproducirse.
+- `no output device` o `unsupported output format`: elige otra salida en Ajustes del Sistema → Sonido.
+- `voice or audio runtime files missing`: ejecuta `/speak doctor`.
+- `too many queued parts`: no debería ocurrir; la extensión envía las partes de una respuesta larga de a pocas. Repórtalo con la longitud de la respuesta.
+
 ### `/reload` hace que Gentle Shell se cierre de golpe
 
 Es un problema de Gentle Shell (gentle-shell#2580 en la 4.7.0), no de gentle-speak. Reinicia Gentle Shell en su lugar (por ejemplo, `gentle-shell -r` para reanudar tu sesión), también después de instalar el paquete o de cambiar una tecla.

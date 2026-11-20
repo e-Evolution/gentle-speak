@@ -23,7 +23,7 @@ import { DEFAULT_SPEAK_SETTINGS, SPEAK_SETTINGS_SCHEMA } from '../lib/speak-sett
 import { writeEntry } from './helpers/custom-voice-fixture.ts';
 import gentleSpeak from '../extensions/gentle-speak.ts';
 import { hermetic } from './helpers/hermetic.ts';
-import { createQwenSpeech } from '../lib/speak-qwen.ts';
+import { createQwenSpeech, QWEN_AUDIO_WINDOW } from '../lib/speak-qwen.ts';
 
 const QS = 'gentle.speak.qwen/v1', AS = 'gentle.speak/v1';
 // T45: Qwen voices are custom voices (`custom:intima` here), seeded under voices/custom/ with a known transcript.
@@ -665,6 +665,49 @@ test('a failing audio worker fails speakPrepared with the same outcome shape as 
     d.audios[0].emit({ schema: AS, type: 'error', id: 1, cause: 'device gone' });
     assert.deepEqual(await run, { ok: false, message: 'Audio playback failed: device gone.' });
     assert.equal(existsSync(a), false);
+  } finally { d.close(); }
+});
+
+// S19: the audio worker queues at most 64 plays; a long prepared reply is fed through a small window instead of all at once.
+const preparedMany = async (d: ReturnType<typeof direct>, count: number) => {
+  const prep = d.qwen.prepare({ ...d.base, text: 'Largo.' });
+  await readyOne(d);
+  const wavs = Array.from({ length: count }, (_, seq) => d.chunk(d.pythons[0], 1, seq));
+  d.pythons[0].emit({ schema: QS, type: 'done', id: 1 }); await prep;
+  return wavs;
+};
+test('S19: a long prepared reply keeps at most a small window of parts in the audio worker and plays every part in order', async () => {
+  const d = direct();
+  try {
+    assert.ok(QWEN_AUDIO_WINDOW >= 2 && QWEN_AUDIO_WINDOW < 64, 'the window stays well under the worker queue cap');
+    const wavs = await preparedMany(d, 70);
+    const run = d.qwen.speakPrepared({ ...d.base, wavs, remainderText: '', runtime: '/rt' });
+    await until(() => d.audios[0]?.writes.length === QWEN_AUDIO_WINDOW);
+    await tickMany();
+    assert.equal(d.audios[0].writes.length, QWEN_AUDIO_WINDOW, 'no more than the window is sent before a part finishes');
+    for (let done = 1; done <= wavs.length; done++) {
+      const sent = d.audios[0].writes;
+      assert.ok(sent.length - (done - 1) <= QWEN_AUDIO_WINDOW, `at most the window in flight before done ${done}`);
+      d.audios[0].emit({ schema: AS, type: 'done', id: sent[done - 1].id });
+      await tickMany();
+    }
+    assert.deepEqual(await run, { ok: true });
+    assert.deepEqual(d.audios[0].writes.map(w => w.wav), wavs, 'every part, once, in order');
+    assert.equal(wavs.some(existsSync), false, 'every played part is deleted');
+  } finally { d.close(); }
+});
+
+test('S19: a playback failure with parts still waiting for the window deletes them and plays nothing more', async () => {
+  const d = direct();
+  try {
+    const wavs = await preparedMany(d, QWEN_AUDIO_WINDOW + 5);
+    const run = d.qwen.speakPrepared({ ...d.base, wavs, remainderText: '', runtime: '/rt' });
+    await until(() => d.audios[0]?.writes.length === QWEN_AUDIO_WINDOW);
+    d.audios[0].emit({ schema: AS, type: 'error', id: 1, code: 'playback', cause: 'output device stopped responding' });
+    assert.deepEqual(await run, { ok: false, message: 'Audio playback failed: output device stopped responding.' });
+    await tickMany();
+    assert.equal(d.audios[0].writes.length, QWEN_AUDIO_WINDOW, 'waiting parts are never sent');
+    assert.equal(wavs.some(existsSync), false, 'sent and waiting parts are all deleted');
   } finally { d.close(); }
 });
 

@@ -33,7 +33,9 @@ function parsePlay(m) {
   return m;
 }
 function readWav(file) {
-  if (!fs.statSync(file).isFile() || fs.statSync(file).size > MAX_WAV_BYTES) throw Error('wav');
+  let stat;
+  try { stat = fs.statSync(file); } catch { throw Error('wav-missing'); }
+  if (!stat.isFile() || stat.size > MAX_WAV_BYTES) throw Error('wav');
   const b = fs.readFileSync(file);
   if (b.length < 44 || b.toString('latin1', 0, 4) !== 'RIFF' || b.toString('latin1', 8, 12) !== 'WAVE') throw Error('wav');
   let at = 12, rate = 0, fmt = false, data;
@@ -70,6 +72,17 @@ function nonFatal(error) {
 function causeOf(error) {
   const text = typeof error?.message === 'string' ? error.message : '';
   return text.replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\S*[\/\\]\S*/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+}
+// Short reason for a playback failure the worker raised itself, so the user-facing warning always names one.
+const INTERNAL_CAUSES = {
+  'wav-missing': 'audio part missing', wav: 'audio part unreadable', timeout: 'output device stopped responding', device: 'no output device',
+  format: 'unsupported output format', invalid: 'voice or audio runtime files missing', audio: 'no audio produced',
+};
+function internalCause(error) {
+  const key = error?.message;
+  if (typeof key === 'string' && Object.prototype.hasOwnProperty.call(INTERNAL_CAUSES, key)) return INTERNAL_CAUSES[key];
+  if (typeof error?.code === 'string' && /^E[A-Z]+$/.test(error.code)) return INTERNAL_CAUSES.invalid; // fs errors on the runtime or voice files
+  return causeOf(error) || 'unknown error';
 }
 function runSpeakWorker(io) {
   return new Promise(resolve => {
@@ -183,7 +196,7 @@ function runSpeakWorker(io) {
           }
         } finally { closeStream(); }
         if (token === epoch && !closed) send('done', { id: m.id });
-      } catch { if (token === epoch && !closed) send('error', { code: 'playback', id: m.id, ...(cause ? { cause } : {}) }); }
+      } catch (error) { if (token === epoch && !closed) send('error', { code: 'playback', id: m.id, cause: cause || internalCause(error) }); }
       finally { active = false; if (!closed) void run(); }
     };
     const dispatch = m => {
@@ -191,7 +204,7 @@ function runSpeakWorker(io) {
       if (exact(m, ['schema', 'type']) && m.schema === SCHEMA && m.type === 'stop') return stop();
       let request;
       try { request = m && m.type === 'play' ? parsePlay(m) : parse(m); } catch { return fail('invalid-request'); }
-      if (queue.length >= (request.type === 'play' ? 64 : 3)) return send('error', { code: 'queue-full', id: request.id });
+      if (queue.length >= (request.type === 'play' ? 64 : 3)) return send('error', { code: 'queue-full', id: request.id, cause: 'too many queued parts' });
       queue.push(request); void run();
     };
     const onData = chunk => {

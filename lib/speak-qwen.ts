@@ -46,6 +46,12 @@ export const QWEN_READY_TIMEOUT_MS = 180_000;
  */
 export const QWEN_SYNTH_IDLE_TIMEOUT_MS = 120_000;
 
+/**
+ * Parts of one utterance sent to the audio worker before one finishes (about 16 s of ~2 s parts). The worker refuses a 65th
+ * queued play with `queue-full`, so a long prepared reply is fed through this window instead of all at once.
+ */
+export const QWEN_AUDIO_WINDOW = 8;
+
 /** Default idle release of a local (per-session) warm worker (10 minutes, like `qwenIdleMinutes`); the extension passes the setting. */
 export const QWEN_IDLE_MS = 10 * 60_000;
 
@@ -235,6 +241,7 @@ export function createQwenSpeech(deps: QwenSpeechDeps) {
     busy = true;
     return new Promise<QwenOutcome>(resolve => {
       const pending = new Map<number, string>();
+      const waiting: string[] = []; // parts not yet sent: the audio worker holds at most QWEN_AUDIO_WINDOW of them
       let settled = false, synthDone = false, nextSeq = 0;
       let readyTimer: ReturnType<typeof setTimeout> | undefined, idleTimer: ReturnType<typeof setTimeout> | undefined;
       const synthesizes = (initial.length === 0 && !inflight) || request.text !== '';
@@ -253,8 +260,9 @@ export function createQwenSpeech(deps: QwenSpeechDeps) {
         unsubscribe?.();
         if (inflight && !inflightDone) inflight.cancel(); // an unfinished adopted prepare dies with its utterance
         if (cancelCurrent === cancel) cancelCurrent = undefined;
-        for (const wav of pending.values()) rmSync(wav, { force: true });
+        for (const wav of [...pending.values(), ...waiting]) rmSync(wav, { force: true });
         pending.clear();
+        waiting.length = 0;
         killAudio();
         busy = false;
         if (!outcome.ok && !outcome.cancelled) killPython(); // a failed worker is never reused
@@ -266,7 +274,7 @@ export function createQwenSpeech(deps: QwenSpeechDeps) {
       cancelCurrent = cancel;
       const disarmIdle = () => { clearTimeout(idleTimer); idleTimer = undefined; };
       const armIdle = () => { disarmIdle(); idleTimer = setTimeout(() => finish({ ok: false, message: 'Qwen worker timed out.' }), QWEN_SYNTH_IDLE_TIMEOUT_MS); };
-      const maybeDone = () => { if (synthDone && pending.size === 0) finish({ ok: true }); };
+      const maybeDone = () => { if (synthDone && pending.size === 0 && waiting.length === 0) finish({ ok: true }); };
 
       const ensureAudio = () => {
         if (audio) return audio;
@@ -281,12 +289,14 @@ export function createQwenSpeech(deps: QwenSpeechDeps) {
           if (reply.type === 'done' && pending.has(reply.id)) {
             rmSync(pending.get(reply.id)!, { force: true });
             pending.delete(reply.id);
+            if (waiting.length) send(waiting.shift()!);
             maybeDone();
           } else if (reply.type === 'error') finish({ ok: false, message: playbackFailure(reply.cause) });
         }, () => finish({ ok: false, message: 'Invalid audio worker response.' })));
         return child;
       };
-      const play = (wav: string) => {
+      const play = (wav: string) => { if (pending.size >= QWEN_AUDIO_WINDOW) waiting.push(wav); else send(wav); };
+      const send = (wav: string) => {
         const pid = ++playId;
         pending.set(pid, wav);
         try { ensureAudio().stdin.write(JSON.stringify({ schema: AUDIO_SCHEMA, type: 'play', id: pid, wav, speed: 1, runtime: request.runtime }) + '\n'); }

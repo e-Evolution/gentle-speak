@@ -68,6 +68,16 @@ Usually a stale shared service. A service built from different code is now repla
 
 Playback uses the device's own sample rate and tolerates the buffer underruns (xruns) Bluetooth can produce. You may still hear small glitches. A failure reports `Audio playback failed: <cause>`.
 
+### A custom voice falls back to the Mac voice
+
+The warning `<voice> unavailable (Audio playback failed: <cause>); speaking with the Mac voice` names what failed:
+
+- `output device stopped responding`: the output stopped asking for audio for 3 seconds past the end of a part, usually while the device changed or a Bluetooth headset woke up. Speak again.
+- `audio part missing` or `audio part unreadable`: a synthesized part was deleted or damaged before it played.
+- `no output device` or `unsupported output format`: choose another output in System Settings → Sound.
+- `voice or audio runtime files missing`: run `/speak doctor`.
+- `too many queued parts`: should not happen; the extension sends the parts of a long reply a few at a time. Report it with the reply length.
+
 ### `/reload` crashes Gentle Shell
 
 That is a Gentle Shell issue (gentle-shell#2580 on 4.7.0), not a gentle-speak one. Restart Gentle Shell instead (for example `gentle-shell -r` to resume your session), also after installing the package or changing a key.

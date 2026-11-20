@@ -13,7 +13,7 @@
  */
 import './helpers/guard-real-home.ts';
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
 import { PassThrough } from 'node:stream';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -99,7 +99,7 @@ test('missing or wrong-kind VITS assets reject before native load', async () => 
     await rm(target, { recursive: true });
     const h = harness(() => { loads++; throw Error('native load'); });
     h.send(speak(runtime, model)); await tick();
-    assert.deepEqual(h.lines, [{ schema, type: 'error', code: 'playback', id: 1 }]);
+    assert.deepEqual(h.lines, [{ schema, type: 'error', code: 'playback', id: 1, cause: 'voice or audio runtime files missing' }]);
     h.send({ schema, type: 'shutdown' }); await h.done;
     if (missing === 'tokens.txt') await writeFile(target, 'mock');
   }
@@ -112,7 +112,7 @@ test('stop during pending synthesis starts the next request without waiting for 
   } } : {});
   h.send(speak(runtime, model)); await tick(); h.send({ schema, type: 'stop' }); h.send(speak(runtime, model, 2));
   await tick(); await tick();
-  assert.deepEqual(h.lines, [{ schema, type: 'stopped' }, { schema, type: 'error', code: 'playback', id: 2 }]);
+  assert.deepEqual(h.lines, [{ schema, type: 'stopped' }, { schema, type: 'error', code: 'playback', id: 2, cause: 'second reached' }]);
   h.send({ schema, type: 'shutdown' }); await h.done; assert.deepEqual(h.exits, [0]);
 }));
 test('device acquisition failure closes host before reporting error', async () => fixture(async (runtime, model) => {
@@ -121,7 +121,7 @@ test('device acquisition failure closes host before reporting error', async () =
     async generateAsync() { return { samples: new Float32Array([1]), sampleRate: 16000 }; }
   } } : { defaultHost() { return { defaultOutputDevice() { throw Error('device'); }, close() { events.push('host-close'); } }; } });
   h.send(speak(runtime, model)); await tick(); await tick();
-  assert.deepEqual(h.lines, [{ schema, type: 'error', code: 'playback', id: 1 }]); assert.deepEqual(events, ['host-close']);
+  assert.deepEqual(h.lines, [{ schema, type: 'error', code: 'playback', id: 1, cause: 'no output device' }]); assert.deepEqual(events, ['host-close']);
   h.send({ schema, type: 'shutdown' }); await h.done;
 }));
 test('shutdown closes stream, device and host before exit', async () => fixture(async (runtime, model) => {
@@ -234,10 +234,10 @@ test('play reports a playback error for non-WAV bytes, unsupported format, bad r
   for (const [name, bytes] of Object.entries(cases)) {
     await writeFile(join(dir, name), bytes); id++;
     h.send(play(join(dir, name), runtime, id)); await tick(); await tick();
-    assert.deepEqual(h.lines.at(-1), { schema, type: 'error', code: 'playback', id }, name);
+    assert.deepEqual(h.lines.at(-1), { schema, type: 'error', code: 'playback', id, cause: 'audio part unreadable' }, name);
   }
   h.send(play(join(dir, 'missing.wav'), runtime, 99)); await tick(); await tick();
-  assert.deepEqual(h.lines.at(-1), { schema, type: 'error', code: 'playback', id: 99 });
+  assert.deepEqual(h.lines.at(-1), { schema, type: 'error', code: 'playback', id: 99, cause: 'audio part missing' });
   h.send({ schema, type: 'shutdown' }); await h.done; assert.deepEqual(h.exits, [0]);
 }));
 test('stop during play drops queued plays', async () => playFixture(async (runtime, dir) => {
@@ -370,4 +370,30 @@ test('other stream errors stay fatal, and a flood of xruns is capped into a play
   flood.send(play(wav, runtime, 6)); await tick(); await tick();
   assert.deepEqual(flood.lines, [{ schema, type: 'error', code: 'playback', id: 6, cause: 'A buffer underrun or overrun occurred.' }]);
   flood.send({ schema, type: 'shutdown' }); await flood.done;
+}));
+
+// S19: every playback error names its cause, so the user-facing warning is diagnosable.
+test('S19: a device that stops calling back times out with a named cause, and a 65th queued play is refused with one', async () => playFixture(async (runtime, dir) => {
+  const wav = join(dir, 'a.wav'); await writeFile(wav, wavBytes([16384, -16384], 16000));
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const opened: any[] = [];
+    const stalled = harness(() => deviceCpal({ dflt: defaultConfig(1, 16000), opened, received: [], build: () => ({ play() {}, close() {} }) }));
+    stalled.send(play(wav, runtime, 1));
+    for (let i = 0; i < 10 && !opened.length; i++) await tick();
+    assert.equal(opened.length, 1, 'the stream is open and silent');
+    assert.deepEqual(stalled.lines, [], 'still waiting inside the timeout');
+    mock.timers.tick(Math.ceil(2 / 16000 * 1000) + 3000);
+    for (let i = 0; i < 10 && opened.length < 2; i++) await tick();
+    assert.equal(opened.length, 2, 'a timeout before the first callback retries once with the supported-config search');
+    mock.timers.tick(Math.ceil(3 / 22050 * 1000) + 3000);
+    for (let i = 0; i < 10 && !stalled.lines.length; i++) await tick();
+    assert.deepEqual(stalled.lines, [{ schema, type: 'error', code: 'playback', id: 1, cause: 'output device stopped responding' }]);
+    stalled.send({ schema, type: 'shutdown' }); await stalled.done;
+    const flood = harness(() => deviceCpal({ dflt: defaultConfig(1, 16000), opened: [], received: [], build: () => ({ play() {}, close() {} }) }));
+    for (let id = 1; id <= 66; id++) flood.send(play(wav, runtime, id));
+    await tick(); await tick();
+    assert.deepEqual(flood.lines, [{ schema, type: 'error', code: 'queue-full', id: 66, cause: 'too many queued parts' }]);
+    flood.send({ schema, type: 'shutdown' }); await flood.done;
+  } finally { mock.timers.reset(); }
 }));

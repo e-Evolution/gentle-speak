@@ -69,8 +69,21 @@ test('v1 file without cycleVoice loads unchanged plus the default; cycleVoice is
   assert.equal(DEFAULT_SPEAK_SETTINGS.shortcuts.cycleVoice, 'ctrl+alt+n');
   const shortcuts = { speakLast: 'ctrl+alt+s', stop: 'ctrl+alt+x', toggle: 'ctrl+alt+t' };
   const v1 = { schema: SPEAK_SETTINGS_SCHEMA, enabled: true, mode: 'summary', voice: 'es_ES', speed: 1.25, shortcuts };
-  assert.deepEqual(parseSpeakSettingsFile(JSON.stringify(v1)), { enabled: true, mode: 'summary', voice: 'es_ES', speed: 1.25, summaryModel: null, copySpeech: false, macVoice: null, macFallback: true, dotSpeech: false, dotOffer: null, setupOffer: null, qwenIdleMinutes: 10, shortcuts: { ...shortcuts, cycleVoice: 'ctrl+alt+n', toggleCopy: 'ctrl+alt+c' } });
+  assert.deepEqual(parseSpeakSettingsFile(JSON.stringify(v1)), { enabled: true, mode: 'summary', voice: 'es_ES', speed: 1.25, summaryModel: null, copySpeech: false, macVoice: null, macFallback: true, dotSpeech: false, gpuiSpeech: true, rexSpeech: true, herdrSpeech: true, dotOffer: null, setupOffer: null, qwenIdleMinutes: 10, shortcuts: { ...shortcuts, cycleVoice: 'ctrl+alt+n', toggleCopy: 'ctrl+alt+c' } });
 });
+
+test('host speech flags: absent means true, false round-trips, a non-boolean is rejected', () => tmp(home => {
+  const base = { schema: SPEAK_SETTINGS_SCHEMA, ...DEFAULT_SPEAK_SETTINGS };
+  const { gpuiSpeech: _gpui, rexSpeech: _rex, herdrSpeech: _herdr, ...withoutFlags } = base;
+  const parsed = parseSpeakSettingsFile(JSON.stringify(withoutFlags));
+  assert.deepEqual([parsed?.gpuiSpeech, parsed?.rexSpeech, parsed?.herdrSpeech], [true, true, true]);
+  for (const key of ['gpuiSpeech', 'rexSpeech', 'herdrSpeech'] as const) {
+    const off = { ...DEFAULT_SPEAK_SETTINGS, [key]: false };
+    writeSpeakSettings(off, home);
+    assert.deepEqual(readSpeakSettings(home), off);
+    assert.equal(parseSpeakSettingsFile(JSON.stringify({ ...base, [key]: 'no' })), undefined);
+  }
+}));
 
 test('unknown voice, reserved, duplicate and malformed cycleVoice stay rejected', () => {
   const base = { schema: SPEAK_SETTINGS_SCHEMA, ...DEFAULT_SPEAK_SETTINGS };

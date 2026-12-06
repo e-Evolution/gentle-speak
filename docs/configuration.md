@@ -72,6 +72,9 @@ Prefer `/speak` to editing the file by hand. A file with an unknown key, a wrong
 | `dotOffer` | `"declined"` or `null` | `null` | Remembers that you declined the Gentle Dot offer |
 | `setupOffer` | `"declined"` or `null` | `null` | Remembers that you declined the first-start setup |
 | `dotSpeech` | boolean | `false` | Legacy Dot flag; ignored now (Dot uses its own settings file) |
+| `gpuiSpeech` | boolean | `true` | Speak in Gentle Shell Desktop (GPUI); `false` keeps it quiet there |
+| `rexSpeech` | boolean | `true` | Speak inside Rex; `false` keeps it quiet there |
+| `herdrSpeech` | boolean | `true` | Speak inside Herdr panes; `false` keeps it quiet there |
 
 Default `shortcuts`:
 
@@ -102,5 +105,5 @@ Default `shortcuts`:
 A complete file, as `/speak` writes it (on one line):
 
 ```json
-{"schema":"gentle-speak.settings/v1","enabled":true,"mode":"questions-and-results","voice":"es_MX","speed":1,"summaryModel":null,"copySpeech":false,"macVoice":null,"macFallback":true,"dotSpeech":false,"dotOffer":null,"setupOffer":null,"qwenIdleMinutes":10,"shortcuts":{"speakLast":"ctrl+alt+v","stop":"ctrl+alt+.","toggle":"ctrl+alt+m","cycleVoice":"ctrl+alt+n","toggleCopy":"ctrl+alt+c"}}
+{"schema":"gentle-speak.settings/v1","enabled":true,"mode":"questions-and-results","voice":"es_MX","speed":1,"summaryModel":null,"copySpeech":false,"macVoice":null,"macFallback":true,"dotSpeech":false,"gpuiSpeech":true,"rexSpeech":true,"herdrSpeech":true,"dotOffer":null,"setupOffer":null,"qwenIdleMinutes":10,"shortcuts":{"speakLast":"ctrl+alt+v","stop":"ctrl+alt+.","toggle":"ctrl+alt+m","cycleVoice":"ctrl+alt+n","toggleCopy":"ctrl+alt+c"}}
 ```

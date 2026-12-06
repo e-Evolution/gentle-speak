@@ -82,9 +82,10 @@ const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
 function validate(value: unknown): SpeakSettings | undefined {
-  if (!record(value) || !['schema', 'enabled', 'mode', 'voice', 'speed', 'shortcuts'].every(key => Object.hasOwn(value, key)) || Object.keys(value).some(key => !['schema', 'enabled', 'mode', 'voice', 'speed', 'shortcuts', 'summaryModel', 'copySpeech', 'macVoice', 'macFallback', 'dotSpeech', 'dotOffer', 'setupOffer', 'qwenIdleMinutes'].includes(key)) || value.schema !== SPEAK_SETTINGS_SCHEMA) return undefined;
+  if (!record(value) || !['schema', 'enabled', 'mode', 'voice', 'speed', 'shortcuts'].every(key => Object.hasOwn(value, key)) || Object.keys(value).some(key => !['schema', 'enabled', 'mode', 'voice', 'speed', 'shortcuts', 'summaryModel', 'copySpeech', 'macVoice', 'macFallback', 'dotSpeech', 'gpuiSpeech', 'rexSpeech', 'herdrSpeech', 'dotOffer', 'setupOffer', 'qwenIdleMinutes'].includes(key)) || value.schema !== SPEAK_SETTINGS_SCHEMA) return undefined;
   if (Object.hasOwn(value, 'copySpeech') && typeof value.copySpeech !== 'boolean') return undefined;
   if (Object.hasOwn(value, 'dotSpeech') && typeof value.dotSpeech !== 'boolean') return undefined;
+  if (['gpuiSpeech', 'rexSpeech', 'herdrSpeech'].some(key => Object.hasOwn(value, key) && typeof value[key] !== 'boolean')) return undefined;
   if (Object.hasOwn(value, 'dotOffer') && value.dotOffer !== null && value.dotOffer !== 'declined') return undefined;
   if (Object.hasOwn(value, 'setupOffer') && value.setupOffer !== null && value.setupOffer !== 'declined') return undefined;
   if (Object.hasOwn(value, 'qwenIdleMinutes') && value.qwenIdleMinutes !== null && (typeof value.qwenIdleMinutes !== 'number' || !Number.isInteger(value.qwenIdleMinutes) || value.qwenIdleMinutes < 1 || value.qwenIdleMinutes > 60)) return undefined;
@@ -103,7 +104,7 @@ function validate(value: unknown): SpeakSettings | undefined {
   const copyDefault = TOGGLE_COPY_DEFAULTS.find(key => ![...bound, cycle].includes(key));
   const shortcuts = [...bound, cycle, value.shortcuts.toggleCopy ?? (!Object.hasOwn(value.shortcuts, 'toggleCopy') ? copyDefault : undefined)];
   if (shortcuts.some(key => typeof key !== 'string' || !/^(?:(?:ctrl|alt|shift)\+)+(?:[a-z0-9]|[.,;\/])$/.test(key) || reserved.has(key)) || new Set(shortcuts).size !== shortcuts.length) return undefined;
-  return { enabled: value.enabled, mode: value.mode as SpeakMode, voice: value.voice, speed: value.speed, summaryModel: model as SpeakSettings['summaryModel'], copySpeech: value.copySpeech === true, macVoice: (value.macVoice as string | null | undefined) ?? null, macFallback: value.macFallback !== false, dotSpeech: value.dotSpeech === true, dotOffer: (value.dotOffer as 'declined' | null | undefined) ?? null, setupOffer: (value.setupOffer as 'declined' | null | undefined) ?? null, qwenIdleMinutes: Object.hasOwn(value, 'qwenIdleMinutes') ? value.qwenIdleMinutes as number | null : 10,
+  return { enabled: value.enabled, mode: value.mode as SpeakMode, voice: value.voice, speed: value.speed, summaryModel: model as SpeakSettings['summaryModel'], copySpeech: value.copySpeech === true, macVoice: (value.macVoice as string | null | undefined) ?? null, macFallback: value.macFallback !== false, dotSpeech: value.dotSpeech === true, gpuiSpeech: value.gpuiSpeech !== false, rexSpeech: value.rexSpeech !== false, herdrSpeech: value.herdrSpeech !== false, dotOffer: (value.dotOffer as 'declined' | null | undefined) ?? null, setupOffer: (value.setupOffer as 'declined' | null | undefined) ?? null, qwenIdleMinutes: Object.hasOwn(value, 'qwenIdleMinutes') ? value.qwenIdleMinutes as number | null : 10,
     shortcuts: { speakLast: shortcuts[0] as string, stop: shortcuts[1] as string, toggle: shortcuts[2] as string, cycleVoice: shortcuts[3] as string, toggleCopy: shortcuts[4] as string } };
 }
 

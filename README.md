@@ -185,6 +185,7 @@ Settings are in `speak-settings.json` (schema `gentle-speak.settings/v1`, writte
 | `macFallback` | `true` | Speak with the system voice when the chosen voice is missing or fails |
 | `qwenIdleMinutes` | `10` | Grace after the last session before the Qwen service unloads (1–60, `null` = never) |
 | `shortcuts` | see [Usage](#usage) | `speakLast`, `stop`, `toggle`, `cycleVoice`, `toggleCopy` |
+| `gpuiSpeech`, `rexSpeech`, `herdrSpeech` | `true`, `true`, `true` | Speak in Gentle Shell Desktop (GPUI), Rex and Herdr; `false` keeps that host quiet |
 | `dotSpeech`, `dotOffer`, `setupOffer` | `false`, `null`, `null` | Legacy Dot flag (ignored now); remembered declines of the Dot and setup offers |
 
 **`/speak` menu:** Gentle Dot · Toggle auto-speak · Mode: all / questions-and-results / summary · Summary model · Voice: … (every voice, with its state) · Crear voz propia… · Importar mi grabación… · Borrar voz propia… · Voz del sistema · Toggle Mac fallback · Mantener Qwen tras cerrar la última sesión · Detener servicio Qwen · Speed · Key: … · Install voice and runtime (Piper voice and native runtime, confirmed separately) · Instalar todo · Doctor · Toggle speak copied selection · Stop playback.

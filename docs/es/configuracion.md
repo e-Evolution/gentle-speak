@@ -74,6 +74,9 @@ Mejor usa `/speak` que editar el archivo a mano. Un archivo con una clave descon
 | `dotOffer` | `"declined"` o `null` | `null` | Recuerda que rechazaste la oferta de Gentle Dot |
 | `setupOffer` | `"declined"` o `null` | `null` | Recuerda que rechazaste la instalación del primer arranque |
 | `dotSpeech` | booleano | `false` | Indicador antiguo de Dot; ahora se ignora (Dot usa su propio archivo de ajustes) |
+| `gpuiSpeech` | booleano | `true` | Hablar en Gentle Shell Desktop (GPUI); `false` lo silencia ahí |
+| `rexSpeech` | booleano | `true` | Hablar dentro de Rex; `false` lo silencia ahí |
+| `herdrSpeech` | booleano | `true` | Hablar en los paneles de Herdr; `false` lo silencia ahí |
 
 `shortcuts` por defecto:
 
@@ -104,5 +107,5 @@ Mejor usa `/speak` que editar el archivo a mano. Un archivo con una clave descon
 Un archivo completo, tal como lo escribe `/speak` (en una sola línea):
 
 ```json
-{"schema":"gentle-speak.settings/v1","enabled":true,"mode":"questions-and-results","voice":"es_MX","speed":1,"summaryModel":null,"copySpeech":false,"macVoice":null,"macFallback":true,"dotSpeech":false,"dotOffer":null,"setupOffer":null,"qwenIdleMinutes":10,"shortcuts":{"speakLast":"ctrl+alt+v","stop":"ctrl+alt+.","toggle":"ctrl+alt+m","cycleVoice":"ctrl+alt+n","toggleCopy":"ctrl+alt+c"}}
+{"schema":"gentle-speak.settings/v1","enabled":true,"mode":"questions-and-results","voice":"es_MX","speed":1,"summaryModel":null,"copySpeech":false,"macVoice":null,"macFallback":true,"dotSpeech":false,"gpuiSpeech":true,"rexSpeech":true,"herdrSpeech":true,"dotOffer":null,"setupOffer":null,"qwenIdleMinutes":10,"shortcuts":{"speakLast":"ctrl+alt+v","stop":"ctrl+alt+.","toggle":"ctrl+alt+m","cycleVoice":"ctrl+alt+n","toggleCopy":"ctrl+alt+c"}}
 ```

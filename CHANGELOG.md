@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.2.0 - 2026-12-06
+
+### Features
+
+- **Universal interactive host support.** gentle-speak now works in:
+  - **Gentle Shell GPUI Desktop** — detects via `GENTLE_SHELL_GPUI_INSTANCE`, reads `workspaces.json` for tab focus
+  - **Rex terminal multiplexer** — detects via `REX_BLOCK` + `REX_SERVER`, uses `rex block get --json` for focus
+  - **Herdr pane management** — already supported, now part of unified detection
+  - Terminal TUI and Gentle Dot continue to work as before
+
+- **New settings** in `speak-settings.json`:
+  - `gpuiSpeech` (default: true) — enable/disable speech in GPUI Desktop
+  - `rexSpeech` (default: true) — enable/disable speech in Rex
+  - `herdrSpeech` (default: true) — enable/disable speech in Herdr
+
+- **Focus-aware speech** across all hosts: speech defers while your tab/pane is unfocused and plays when you return.
+
+### Internal
+
+- New `lib/speak-host.ts` with `InteractiveHost` types, `detectInteractiveHost()`, and `canSpeak()`
+- New focus probes: `probeGpuiFocus()`, `probeRexFocus()`, `createUniversalFocusCheck()`
+- 50 new unit tests for host detection and focus probes
+- Documentation: `docs/UNIVERSAL_HOST_SUPPORT.md`
+
 ## 0.1.0 - 2026-11-17
 
 First public release.

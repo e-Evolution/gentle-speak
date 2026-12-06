@@ -1,6 +1,6 @@
 {
   "name": "@e-evolution/gentle-speak",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Opt-in local text-to-speech for Pi and Gentle Shell",
   "type": "module",
   "license": "MIT",

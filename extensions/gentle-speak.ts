@@ -226,7 +226,9 @@ export default function gentleSpeak(pi: ExtensionAPI, speakHome?: string, depend
       isDotEngine: () => isDotEngine(dotIo),
       env: deps.env,
       existsSync: existsSync, // use fs.existsSync
-      settings: readSpeakSettings(settingsDir),
+      // The master `enabled` switch gates auto-speak, not eligibility: manual speech, copy speech and the tool work with it off. Only Dot's
+      // engine session still requires its own `enabled`, as before. The per-host switches (gpuiSpeech, rexSpeech, herdrSpeech) always apply.
+      settings: { ...readSpeakSettings(settingsDir), enabled: host.type !== 'dot' || readSpeakSettings(settingsDir).enabled },
       host, // use cached host
     });
   };
@@ -570,7 +572,7 @@ export default function gentleSpeak(pi: ExtensionAPI, speakHome?: string, depend
   type Pending = { text: string; ctx: ExtensionContext; signal?: AbortSignal; report: boolean; prepared?: Prepared; started: boolean; detached: boolean; outcome?: Promise<ReturnType<typeof result> | undefined> };
   /** Focused speaks now, unfocused keeps only the latest and speaks it on focus, unknown speaks in turn with the project prefix. */
   const deferral = createLatestOnlyDeferral<Pending>({
-    checkFocus: focusCheck,
+    checkFocus: () => hostFocusCheck()(),
     pollMs: deps.focusPollMs,
     onReady: (item, delivery) => {
       if (stopped) { dropPrepared(item); return; }
@@ -583,8 +585,22 @@ export default function gentleSpeak(pi: ExtensionAPI, speakHome?: string, depend
       item.outcome = (item.report ? speakAutomatically(text, item.ctx, signal, prepared).then(() => undefined) : speak(text, item.ctx, signal, prepared)).catch(() => undefined);
     },
   });
+  /**
+   * Focus for the session that owns the pending item. A terminal TUI (and a test-injected check) keeps the terminal check; the other hosts
+   * (GPUI, Rex, Herdr in a root RPC session) read their own state. A probe that fails or cannot read its state answers `unknown`, which speaks in turn.
+   */
+  let hostFocus: { key: string; check: () => Promise<FocusState> } | undefined;
+  const hostFocusCheck = (): (() => Promise<FocusState>) => hostFocus?.check ?? focusCheck;
+  const useHostFocus = (ctx: ExtensionContext) => {
+    const host = getHost(ctx);
+    if (deps.focusCheck || host.type === 'tui' || host.type === 'dot' || host.type === 'unknown') { hostFocus = undefined; return; }
+    const key = JSON.stringify(host);
+    if (hostFocus?.key === key) return;
+    hostFocus = { key, check: createUniversalFocusCheck({ host, env: deps.env, exec: deps.herdrExec, timeoutMs: 700, platform: deps.platform ?? process.platform }) };
+  };
   /** Resolves with the playback outcome when it started now; undefined when it was deferred (the caller then no longer waits). */
   async function speakWhenFocused(text: string, ctx: ExtensionContext, signal: AbortSignal | undefined, report: boolean, prepared?: Prepared) {
+    useHostFocus(ctx);
     const item: Pending = { text, ctx, signal, report, prepared, started: false, detached: false };
     // The latest item replaces a pending one; the replaced item's prepared audio is deleted, never left behind.
     if (pendingItem && !pendingItem.started) dropPrepared(pendingItem);

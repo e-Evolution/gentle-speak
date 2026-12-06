@@ -22,7 +22,7 @@
  * - Rex: Terminal multiplexer by Superlogical (superlogical.com/rex)
  * - Herdr: Pane management for coding agents
  * 
- * @see docs/UNIVERSAL_HOST_SUPPORT.md for architecture details
+ * @see docs/hosts.md for the user-facing description
  */
 
 import type { FocusState } from './speak-focus.ts';

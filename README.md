@@ -4,7 +4,9 @@
 
 # gentle-speak
 
-Opt-in, local text-to-speech for Gentle Shell (Pi): it reads the agent's questions and usable results aloud, so you do not have to read every answer after each task. Voices are Piper (small, fast), Qwen3-TTS cloned from **your own** voice or a voice you design from a text description (Apple Silicon), or your system voice. Everything runs on your machine. It can also speak inside Gentle Dot. **Automatic speech is off until you turn it on.**
+Opt-in, local text-to-speech for Gentle Shell (Pi): it reads the agent's questions and usable results aloud, so you do not have to read every answer after each task. Voices are Piper (small, fast), Qwen3-TTS cloned from **your own** voice or a voice you design from a text description (Apple Silicon), or your system voice. Everything runs on your machine. **Automatic speech is off until you turn it on.**
+
+**Works in:** Terminal TUI · Gentle Shell GPUI Desktop · Rex terminal multiplexer · Herdr panes · Gentle Dot
 
 **User manual:** [e-evolution.github.io/gentle-speak](https://e-evolution.github.io/gentle-speak/) · in Spanish: [manual en español](https://e-evolution.github.io/gentle-speak/es/)
 
@@ -57,12 +59,15 @@ The model can also speak on purpose through the **`speak` tool** (text up to 400
 
 **Copy speech.** Off by default (`/speak` → **Toggle speak copied selection**). It speaks text you select and copy in *this* Gentle Shell. This feature alone needs macOS and the fullscreen TUI; the rest of gentle-speak also runs on Linux and Windows. It is gated on your own copy: the terminal app must be frontmost, and the copied text must be the visible selection. Concealed, transient and password-manager copies are skipped; clipboard text is never stored or logged.
 
-**Focus.** Automatic speech and the `speak` tool play at once when your pane is focused. Otherwise only the latest result of that session is kept and spoken when you focus the pane (dropped on toggle off, stop, `/reload`, shutdown). Focus comes from, in order:
+**Focus.** Automatic speech and the `speak` tool play at once when your pane/tab is focused. Otherwise only the latest result of that session is kept and spoken when you focus the pane (dropped on toggle off, stop, `/reload`, shutdown). Focus detection by host:
 
-1. the terminal's own focus reports (pi-tui's `ESC[I` / `ESC[O`; inside tmux set `focus-events on`);
-2. Herdr (`HERDR_ENV=1`, `herdr pane get $HERDR_PANE_ID`);
-3. on macOS, the frontmost app (must be your terminal);
-4. typing: with no focus events at all, input in the last 60 s counts as focus.
+| Host | Detection | Focus source |
+|------|-----------|---------------|
+| Terminal TUI | `ctx.mode === 'tui'` | ESC[I/O events, frontmost app, typing |
+| Gentle Shell GPUI | `GENTLE_SHELL_GPUI_INSTANCE` | `workspaces.json` tab focus |
+| Rex | `REX_BLOCK` + `REX_SERVER` | `rex block get --json` |
+| Herdr | `HERDR_ENV=1` | `herdr pane get` |
+| Gentle Dot | RPC + `isDotEngine()` | None (speaks immediately) |
 
 *Known limit:* Shift+F3, Alt+Shift+F3 and Ctrl+F3 send `ESC[1;<modifier>R`, byte for byte the terminal's cursor-position reply for row 1, which is not treated as typing. Those three keys alone do not count as presence (every other modified key does); the focus events and the other sources are unaffected.
 
@@ -78,6 +83,9 @@ RPC, print, JSON and delegated child sessions never speak (except Dot's own root
 flowchart LR
   subgraph S["Pi sessions"]
     T["Terminal TUI session"]
+    G["Gentle Shell GPUI Desktop"]
+    R["Rex terminal multiplexer"]
+    H["Herdr pane"]
     D["Gentle Dot engine (root RPC session)"]
   end
   subgraph E["gentle-speak extension (per session)"]
@@ -87,6 +95,9 @@ flowchart LR
     VL["voice lock"]
   end
   T --> F
+  G --> F
+  R --> F
+  H --> F
   D --> F
   F --> FD --> SP --> VL
   VL -->|Qwen voice| QS

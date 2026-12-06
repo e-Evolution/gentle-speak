@@ -35,6 +35,12 @@ export interface SpeakSettings {
   macFallback: boolean;
   /** Speak inside Gentle Dot's engine (its root RPC session). Optional in files; absent means false. */
   dotSpeech: boolean;
+  /** Speak inside Gentle Shell GPUI Desktop. Optional in files; absent means true. */
+  gpuiSpeech: boolean;
+  /** Speak inside Rex terminal multiplexer. Optional in files; absent means true. */
+  rexSpeech: boolean;
+  /** Speak inside Herdr pane management. Optional in files; absent means true. */
+  herdrSpeech: boolean;
   /** `"declined"` once the one-time Gentle Dot offer was refused; null means never asked or accepted. Optional in files. */
   dotOffer: 'declined' | null;
   /** `"declined"` once the one-time first-start setup offer was refused; null means never asked or accepted. Optional in files. */
@@ -53,6 +59,9 @@ export const DEFAULT_SPEAK_SETTINGS: SpeakSettings = {
   macVoice: null,
   macFallback: true,
   dotSpeech: false,
+  gpuiSpeech: true,
+  rexSpeech: true,
+  herdrSpeech: true,
   dotOffer: null,
   setupOffer: null,
   qwenIdleMinutes: 10,

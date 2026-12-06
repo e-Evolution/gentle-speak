@@ -13,7 +13,7 @@
  */
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { spawn as spawnChild, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { appendFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute as isAbsolutePath, join, resolve } from 'node:path';
@@ -25,7 +25,8 @@ import { SPEAK_STATUS_KEY, formatSpeakStatus, nextAvailableVoice, voiceMenuEntri
 import { baseModelStatus, describeDesignModelSize, type DesignRun, designModelStatus, hfHomeOf, installBaseModel, installDesignModel, migrateLegacyQwenVoices, resolveQwenPython, type LegacyQwenVoice } from '../lib/speak-voices-install.ts';
 import { createCopiedSelectionWatcher, createOwnCopyGate, isSelectionTui, resolveTerminalBundleId } from '../lib/speak-clipboard.ts';
 import { createTerminalFocusTracker, type TerminalFocusTracker } from '../lib/speak-terminal-focus.ts';
-import { createFocusCheck, createLatestOnlyDeferral, probeHerdrFocus, projectPrefix, readFrontmostBundleId, type FocusState, type HerdrExec } from '../lib/speak-focus.ts';
+import { createFocusCheck, createLatestOnlyDeferral, createUniversalFocusCheck, probeHerdrFocus, projectPrefix, readFrontmostBundleId, type FocusState, type HerdrExec } from '../lib/speak-focus.ts';
+import { detectInteractiveHost, canSpeak, hostLabel, requiresFocusDeferral, type InteractiveHost } from '../lib/speak-host.ts';
 import { MAC_VOICE_NAME, type MacVoice, type speakWithSay } from '../lib/speak-say.ts';
 import { listSystemVoices, resolveSystemVoice, speakWithSystemVoice, systemVoiceAvailable, systemVoiceLabel, systemVoiceProbeMs, systemVoiceStatus, type SystemEnv } from '../lib/speak-system-voice.ts';
 import { realHome, settingsHome, sharedHome } from '../lib/speak-home.ts';
@@ -193,15 +194,42 @@ export default function gentleSpeak(pi: ExtensionAPI, speakHome?: string, depend
   const focusCheck = deps.focusCheck ?? createFocusCheck({ terminal: terminalFocus, platform: deps.platform ?? process.platform, probeHerdr: () => probeHerdrFocus({ env: deps.env, exec: deps.herdrExec, timeoutMs: 700 }), isTerminalFrontmost, timeoutMs: 700 });
   const installs = new Set<AbortController>();
   const summaries = new Set<AbortController>();
+  // Legacy parent check (for UI-bound features that need TUI mode)
   const parent = (ctx: ExtensionContext) => ctx.mode === 'tui' && ctx.sessionManager.getHeader()?.type === 'session' && !ctx.sessionManager.getHeader()?.parentSession;
   // Gentle Dot's engine. The session runs under PI_CODING_AGENT_DIR (set by gentle-shell, read by pi-coding-agent's getAgentDir).
   const dotIo = { env: deps.env, home: deps.userHome ?? realHome(), fs: deps.dotFs };
   const packageRoot = deps.packageRoot ?? resolve(import.meta.dirname, '..');
-  /** The root RPC session of Gentle Dot's engine whose OWN settings have `enabled` (the terminal's `dotSpeech` is ignored); never another RPC client, a child, print or JSON mode. */
-  const dotSession = (ctx: ExtensionContext) => ctx.mode === 'rpc' && ctx.sessionManager.getHeader()?.type === 'session' && !ctx.sessionManager.getHeader()?.parentSession
-    && isDotEngine(dotIo) && readSpeakSettings(settingsDir).enabled;
-  /** Who may speak: the terminal parent, or Dot's root RPC session. UI-bound features keep using `parent`. */
-  const speaker = (ctx: ExtensionContext) => parent(ctx) || dotSession(ctx);
+  
+  // ============================================================================
+  // Universal Host Detection (supports TUI, Dot, GPUI, Rex, Herdr)
+  // ============================================================================
+  
+  /** Detect the interactive host for a session context */
+  const getHost = (ctx: ExtensionContext): InteractiveHost => detectInteractiveHost({
+    ctx: { mode: ctx.mode, sessionManager: { getHeader: () => ctx.sessionManager.getHeader() } },
+    isDotEngine: () => isDotEngine(dotIo),
+    env: deps.env,
+    existsSync: existsSync, // use fs.existsSync
+  });
+  
+  /** Legacy: The root RPC session of Gentle Dot's engine whose OWN settings have `enabled` */
+  const dotSession = (ctx: ExtensionContext) => {
+    const host = getHost(ctx);
+    return host.type === 'dot' && readSpeakSettings(settingsDir).enabled;
+  };
+  
+  /** Who may speak: any interactive host (TUI, Dot, GPUI, Rex, Herdr) with speech enabled */
+  const speaker = (ctx: ExtensionContext) => {
+    const host = getHost(ctx);
+    return canSpeak({
+      ctx: { mode: ctx.mode, sessionManager: { getHeader: () => ctx.sessionManager.getHeader() } },
+      isDotEngine: () => isDotEngine(dotIo),
+      env: deps.env,
+      existsSync: existsSync, // use fs.existsSync
+      settings: readSpeakSettings(settingsDir),
+      host, // use cached host
+    });
+  };
   const dotText = (text: string) => text ? `Dot: ${text}`.slice(0, 4000) : text;
   /** RPC cannot serve every UI call: a notification there is best effort and never breaks speech. */
   const notifySpeech = (ctx: ExtensionContext, message: string, level: 'info' | 'warning' | 'error') => {

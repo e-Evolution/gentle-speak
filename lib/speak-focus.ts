@@ -57,6 +57,143 @@ export async function readFrontmostBundleId(opts: { exec?: HerdrExec; timeoutMs:
   } catch { return undefined; } finally { if (timer) clearTimeout(timer); }
 }
 
+// ============================================================================
+// GPUI Focus Probe
+// ============================================================================
+
+export interface ProbeGpuiFocusOptions {
+  /** Path to the GPUI instance.json file */
+  instancePath: string;
+  /** Path to this session's .jsonl file (from PI_SESSION_FILE) */
+  sessionFile: string;
+  /** Timeout for file reads (default 100ms since it's local fs) */
+  timeoutMs?: number;
+  /** Optional: inject fs.readFileSync for testing */
+  readFileSync?: (path: string, encoding: 'utf8') => string;
+}
+
+/**
+ * Check if this session's tab is focused in GPUI Desktop.
+ * 
+ * Reads workspaces.json and checks:
+ * 1. If the current workspace contains a tab with this session
+ * 2. If that tab is the active_tab in its workspace
+ * 3. If that workspace is the current workspace
+ * 
+ * @returns 'focused' if this session's tab is active, 'unfocused' if not, 'unknown' on error
+ */
+export function probeGpuiFocus(opts: ProbeGpuiFocusOptions): FocusState {
+  const { instancePath, sessionFile } = opts;
+  const readFile = opts.readFileSync ?? fs.readFileSync;
+  
+  if (!sessionFile) return 'unknown';
+  
+  try {
+    // workspaces.json is in the same directory as instance.json
+    const workspacesPath = path.join(path.dirname(instancePath), 'workspaces.json');
+    const data = JSON.parse(readFile(workspacesPath, 'utf8')) as {
+      version?: number;
+      current?: number;
+      workspaces?: Array<{
+        name?: string;
+        tabs?: Array<{
+          layout?: {
+            leaf?: {
+              session?: string;
+            };
+          };
+        }>;
+        active_tab?: number;
+      }>;
+    };
+    
+    if (!data.workspaces || typeof data.current !== 'number') return 'unknown';
+    
+    // Find which workspace and tab contains this session
+    for (let wsIndex = 0; wsIndex < data.workspaces.length; wsIndex++) {
+      const workspace = data.workspaces[wsIndex];
+      if (!workspace?.tabs) continue;
+      
+      for (let tabIndex = 0; tabIndex < workspace.tabs.length; tabIndex++) {
+        const tab = workspace.tabs[tabIndex];
+        const tabSession = tab?.layout?.leaf?.session;
+        
+        // Check if this tab's session matches ours
+        if (tabSession === sessionFile) {
+          // This tab contains our session
+          const isActiveTab = workspace.active_tab === tabIndex;
+          const isCurrentWorkspace = data.current === wsIndex;
+          
+          // Focused only if both: active tab AND current workspace
+          return (isActiveTab && isCurrentWorkspace) ? 'focused' : 'unfocused';
+        }
+      }
+    }
+    
+    // Session not found in any workspace - shouldn't happen but treat as unknown
+    return 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
+// ============================================================================
+// Rex Focus Probe
+// ============================================================================
+
+export interface ProbeRexFocusOptions {
+  /** The block ID from REX_BLOCK */
+  blockId: string;
+  /** The server address from REX_SERVER */
+  server?: string;
+  /** Command executor (defaults to execFile) */
+  exec?: HerdrExec;
+  /** Timeout for the rex CLI call */
+  timeoutMs: number;
+}
+
+/**
+ * Check if this Rex block is focused.
+ * 
+ * Calls `rex block get <block-id> --json` and checks the focus state.
+ * 
+ * @see https://www.superlogical.com/rex/docs/automate/cli
+ * @returns 'focused' if this block is focused, 'unfocused' if not, 'unknown' on error
+ */
+export async function probeRexFocus(opts: ProbeRexFocusOptions): Promise<FocusState> {
+  const { blockId, server, timeoutMs } = opts;
+  const exec = opts.exec ?? defaultHerdrExec;
+  
+  if (!blockId) return 'unknown';
+  
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('rex probe timed out')), timeoutMs);
+      timer.unref?.();
+    });
+    
+    // Build args: rex block get <id> --json [--server <addr>]
+    const args = ['block', 'get', blockId, '--json'];
+    if (server) args.push('--server', server);
+    
+    const out = await Promise.race([exec('rex', args, { timeoutMs }), timeout]);
+    const data = JSON.parse(out) as { focused?: boolean; result?: { block?: { focused?: boolean } } };
+    
+    // Rex may return { focused: bool } or { result: { block: { focused: bool } } }
+    const focused = data?.focused ?? data?.result?.block?.focused;
+    return focused === true ? 'focused' : focused === false ? 'unfocused' : 'unknown';
+  } catch {
+    return 'unknown';
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+// ============================================================================
+// Herdr Focus Probe
+// ============================================================================
+
 /** `herdr pane get $HERDR_PANE_ID` → `result.pane.focused`. Anything unexpected is `unknown`. */
 export async function probeHerdrFocus(opts: ProbeHerdrOptions): Promise<FocusState> {
   const { env, timeoutMs } = opts;
@@ -187,4 +324,127 @@ export function createLatestOnlyDeferral<T>(opts: LatestOnlyDeferralOptions<T>):
     clear() { pending = undefined; stop(); },
     dispose() { disposed = true; pending = undefined; stop(); },
   };
+}
+
+// ============================================================================
+// Universal Focus Check
+// ============================================================================
+
+import type { InteractiveHost } from './speak-host.ts';
+
+export interface UniversalFocusCheckOptions {
+  /** The detected interactive host */
+  host: InteractiveHost;
+  /** Environment variables */
+  env: Record<string, string | undefined>;
+  /** Timeout for each probe (default 700ms) */
+  timeoutMs?: number;
+  /** Command executor for CLI-based probes */
+  exec?: HerdrExec;
+  /** File reader for GPUI (defaults to fs.readFileSync) */
+  readFileSync?: (path: string, encoding: 'utf8') => string;
+  /** Terminal focus events (for TUI) */
+  terminal?: { state(): FocusState; hasEvents(): boolean };
+  /** Frontmost app check (for TUI on macOS) */
+  isTerminalFrontmost?: () => Promise<boolean | undefined>;
+  /** Platform (default 'darwin') */
+  platform?: string;
+}
+
+/**
+ * Create a universal focus check based on the detected host type.
+ * 
+ * This is the universal replacement for createFocusCheck() that handles
+ * all supported hosts: TUI, Dot, GPUI, Rex, and Herdr.
+ * 
+ * @param opts Options including the detected host and probing dependencies
+ * @returns A function that checks focus state for this session
+ */
+export function createUniversalFocusCheck(opts: UniversalFocusCheckOptions): () => Promise<FocusState> {
+  const { host, env } = opts;
+  const ms = opts.timeoutMs ?? 700;
+  const exec = opts.exec ?? defaultHerdrExec;
+  const readFile = opts.readFileSync ?? fs.readFileSync;
+  
+  switch (host.type) {
+    case 'tui': {
+      // TUI uses the existing focus check logic
+      const terminal = opts.terminal;
+      const mac = (opts.platform ?? 'darwin') === 'darwin';
+      const typed = (): FocusState => {
+        try { return terminal?.state() === 'focused' ? 'focused' : 'unknown'; } catch { return 'unknown'; }
+      };
+      
+      return async () => {
+        // Terminal focus events are authoritative when present
+        try { if (terminal?.hasEvents()) return terminal.state(); } catch { /* fall through */ }
+        
+        // Try Herdr if available
+        if (env.HERDR_ENV === '1' && env.HERDR_PANE_ID) {
+          const herdr = await bounded(
+            () => probeHerdrFocus({ env, exec, timeoutMs: ms }),
+            ms,
+            'unknown' as FocusState
+          );
+          if (herdr === 'unfocused') return 'unfocused';
+          if (herdr === 'focused' && !mac) return 'focused';
+          if (herdr === 'focused' && mac && opts.isTerminalFrontmost) {
+            const front = await bounded(opts.isTerminalFrontmost, ms, undefined);
+            return front === undefined ? typed() : front ? 'focused' : 'unfocused';
+          }
+        }
+        
+        // macOS frontmost check fallback
+        if (mac && opts.isTerminalFrontmost) {
+          const front = await bounded(opts.isTerminalFrontmost, ms, undefined);
+          if (front !== undefined) return front ? 'focused' : 'unfocused';
+        }
+        
+        return typed();
+      };
+    }
+    
+    case 'dot':
+      // Dot speaks immediately without focus check
+      return async () => 'focused';
+    
+    case 'gpui':
+      // GPUI reads workspaces.json
+      return async () => probeGpuiFocus({
+        instancePath: host.instancePath,
+        sessionFile: host.sessionFile,
+        timeoutMs: ms,
+        readFileSync: readFile,
+      });
+    
+    case 'rex':
+      // Rex uses the CLI
+      return async () => bounded(
+        () => probeRexFocus({
+          blockId: host.blockId,
+          server: host.server,
+          exec,
+          timeoutMs: ms,
+        }),
+        ms,
+        'unknown' as FocusState
+      );
+    
+    case 'herdr':
+      // Herdr uses its existing probe
+      return async () => bounded(
+        () => probeHerdrFocus({
+          env: { HERDR_ENV: '1', HERDR_PANE_ID: host.paneId, HERDR_BIN_PATH: host.binPath },
+          exec,
+          timeoutMs: ms,
+        }),
+        ms,
+        'unknown' as FocusState
+      );
+    
+    case 'unknown':
+    default:
+      // Unknown hosts cannot determine focus
+      return async () => 'unknown';
+  }
 }

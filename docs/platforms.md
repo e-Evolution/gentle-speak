@@ -1,6 +1,6 @@
 ---
 title: Platforms
-nav_order: 8
+nav_order: 9
 translation: es/plataformas.md
 ---
 

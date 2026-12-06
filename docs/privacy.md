@@ -1,6 +1,6 @@
 ---
 title: Privacy and security
-nav_order: 11
+nav_order: 12
 translation: es/privacidad.md
 ---
 

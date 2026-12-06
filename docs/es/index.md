@@ -1,6 +1,6 @@
 ---
 title: Español
-nav_order: 14
+nav_order: 15
 has_children: true
 has_toc: false
 lang: es
@@ -54,6 +54,7 @@ gentle-speak es para quienes usan Gentle Shell en ejecuciones largas del agente 
 | [Voces](voces.md) | Los motores, y cómo crear o importar tu propia voz |
 | [Configuración](configuracion.md) | Cada ajuste, su valor por defecto y el archivo de ajustes |
 | [Gentle Dot](gentle-dot.md) | Hablar dentro de Gentle Dot |
+| [Anfitriones](anfitriones.md) | Terminal, Gentle Dot, Gentle Shell Desktop, Rex y Herdr: detección, foco y ajustes |
 | [Arquitectura](arquitectura.md) | Cómo encajan las partes, y cómo se usan los modelos Qwen |
 | [Plataformas](plataformas.md) | Qué funciona en cada plataforma y qué está verificado |
 | [Hardware, tokens y velocidad](requisitos.md) | Qué necesita cada voz, el consumo estimado de tokens y qué tan rápido habla |

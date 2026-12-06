@@ -1,6 +1,6 @@
 ---
 title: Licenses
-nav_order: 12
+nav_order: 13
 translation: es/licencias.md
 ---
 

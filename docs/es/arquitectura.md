@@ -1,7 +1,7 @@
 ---
 title: Arquitectura
 parent: Español
-nav_order: 6
+nav_order: 7
 lang: es
 translation: architecture.md
 ---

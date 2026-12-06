@@ -52,6 +52,7 @@ gentle-speak is for people who use Gentle Shell for long agent runs and would ra
 | [Voices](voices.md) | The engines, and how to create or import your own voice |
 | [Configuration](configuration.md) | Every setting, its default and the settings file |
 | [Gentle Dot](gentle-dot.md) | Speaking inside Gentle Dot |
+| [Hosts](hosts.md) | Terminal, Gentle Dot, Gentle Shell Desktop, Rex and Herdr: detection, focus and settings |
 | [Architecture](architecture.md) | How the parts fit together, and how the Qwen models are used |
 | [Platforms](platforms.md) | What runs where, and what is verified |
 | [Hardware, tokens and speed](requirements.md) | What each voice needs, the estimated token use, and how fast it speaks |

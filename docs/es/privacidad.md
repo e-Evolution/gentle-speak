@@ -1,7 +1,7 @@
 ---
 title: Privacidad y seguridad
 parent: Español
-nav_order: 10
+nav_order: 11
 lang: es
 translation: privacy.md
 ---

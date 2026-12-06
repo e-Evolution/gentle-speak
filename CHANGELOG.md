@@ -17,12 +17,16 @@
 
 - **Focus-aware speech** across all hosts: speech defers while your tab/pane is unfocused and plays when you return.
 
+### Fixes
+
+- Long Qwen replies no longer fall back to the system voice with "Audio playback failed": prepared audio now reaches the playback worker through a small window instead of overflowing its queue, and every playback failure names its real cause.
+
 ### Internal
 
 - New `lib/speak-host.ts` with `InteractiveHost` types, `detectInteractiveHost()`, and `canSpeak()`
 - New focus probes: `probeGpuiFocus()`, `probeRexFocus()`, `createUniversalFocusCheck()`
 - 50 new unit tests for host detection and focus probes
-- Documentation: `docs/UNIVERSAL_HOST_SUPPORT.md`
+- Documentation: new Hosts page, `docs/hosts.md` (Spanish: `docs/es/anfitriones.md`)
 
 ## 0.1.0 - 2026-11-17
 

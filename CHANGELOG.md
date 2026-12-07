@@ -5,6 +5,8 @@
 ### Fixes
 
 - **Tables and special characters no longer stall speech.** Text is cleaned before any voice speaks it: tables are read row by row without pipes or separators, links become "un enlace a github.com", paths become the file name, symbols such as ✅ ❌ → ≥ % are converted to words, the common emoji are said as a short interjection (🎉 "¡genial!", 🚀 "¡vamos!") and other emoji and decoration are removed; separators between phrases become a pause and C++, C# and F# are spoken by name.
+- **About 80 common emoji are spoken as a short interjection.** A fixed table grouped by emotion (🤔 "mmm", 😂 "jaja", 💡 "¡idea!", 🙏 "gracias", 👀 "¡mirá!"); skin-tone and gendered variants read like their base, and any other emoji is removed.
+- **Gentle Shell Desktop speaks only the tab you are looking at.** Desktop does not set `PI_SESSION_FILE`, so every tab used to speak at once with its project prefix. The session is now matched to its tab through Pi's own session file: the active tab speaks at once, other tabs keep their latest answer until you open them, and a session that is in no tab stays quiet.
 
 ## 0.2.0 - 2026-12-06
 

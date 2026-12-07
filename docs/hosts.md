@@ -40,7 +40,9 @@ Gentle Dot has no focus check and speaks at once.
 
 ### Gentle Shell Desktop
 
-gentle-speak reads `workspaces.json`, which sits next to the `instance.json` named by `GENTLE_SHELL_GPUI_INSTANCE`, and looks for the tab that holds this session (`PI_SESSION_FILE`). The session is focused only when its tab is the active tab of its workspace and that workspace is the current one. A missing or unreadable file, an unknown session, or no `PI_SESSION_FILE` means unknown focus.
+gentle-speak reads `workspaces.json`, which sits next to the `instance.json` named by `GENTLE_SHELL_GPUI_INSTANCE`, and looks for the tab whose session file is this session's. Pi's session manager provides that file; `PI_SESSION_FILE`, if set, overrides it. The session is focused only when its tab is the active tab of the current workspace and, in a split tab, its pane is the focused one. A focused session speaks at once; the other tabs keep only their latest result and speak it when you enter that tab.
+
+A session that no tab of a readable `workspaces.json` holds (for example a hidden helper session) is not a conversation you see, so it never speaks. A missing, unreadable or malformed file, or a session with no known session file, means unknown focus.
 
 ### Rex
 

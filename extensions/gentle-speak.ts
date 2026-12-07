@@ -207,7 +207,7 @@ export default function gentleSpeak(pi: ExtensionAPI, speakHome?: string, depend
   
   /** Detect the interactive host for a session context */
   const getHost = (ctx: ExtensionContext): InteractiveHost => detectInteractiveHost({
-    ctx: { mode: ctx.mode, sessionManager: { getHeader: () => ctx.sessionManager.getHeader() } },
+    ctx: { mode: ctx.mode, sessionManager: { getHeader: () => ctx.sessionManager.getHeader(), getSessionFile: () => ctx.sessionManager.getSessionFile?.() } },
     isDotEngine: () => isDotEngine(dotIo),
     env: deps.env,
     existsSync: existsSync, // use fs.existsSync

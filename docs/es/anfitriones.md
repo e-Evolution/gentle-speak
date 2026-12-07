@@ -42,7 +42,9 @@ Gentle Dot no tiene comprobación de foco y habla al instante.
 
 ### Gentle Shell Desktop
 
-gentle-speak lee `workspaces.json`, que está junto al `instance.json` indicado por `GENTLE_SHELL_GPUI_INSTANCE`, y busca la pestaña que contiene esta sesión (`PI_SESSION_FILE`). La sesión tiene foco solo cuando su pestaña es la activa de su espacio de trabajo y ese espacio es el actual. Un archivo ausente o ilegible, una sesión desconocida o la falta de `PI_SESSION_FILE` significan foco desconocido.
+gentle-speak lee `workspaces.json`, que está junto al `instance.json` indicado por `GENTLE_SHELL_GPUI_INSTANCE`, y busca la pestaña cuyo archivo de sesión es el de esta sesión. Ese archivo lo da el gestor de sesiones de Pi; `PI_SESSION_FILE`, si está definida, lo reemplaza. La sesión tiene foco solo cuando su pestaña es la activa del espacio de trabajo actual y, en una pestaña dividida, su panel es el enfocado. Una sesión con foco habla al instante; las demás pestañas guardan solo su última respuesta y la dicen cuando entrás a esa pestaña.
+
+Una sesión que ninguna pestaña de un `workspaces.json` legible contiene (por ejemplo una sesión auxiliar oculta) no es una conversación que veas, así que nunca habla. Un archivo ausente, ilegible o mal formado, o una sesión sin archivo de sesión conocido, significan foco desconocido.
 
 ### Rex
 

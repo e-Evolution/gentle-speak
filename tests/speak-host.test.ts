@@ -111,6 +111,15 @@ describe('detectInteractiveHost', () => {
     }
   });
 
+  test('GPUI session file comes from the session manager when PI_SESSION_FILE is absent, and PI_SESSION_FILE overrides it', () => {
+    const ctx = { mode: 'rpc', sessionManager: { getHeader: () => ({ type: 'session' }), getSessionFile: () => '/pi/own.jsonl' } };
+    const base = { GENTLE_SHELL_GPUI_INSTANCE: '/path/to/instance.json' };
+    const a = detectInteractiveHost({ ctx, env: base, existsSync: () => true });
+    const b = detectInteractiveHost({ ctx, env: { ...base, PI_SESSION_FILE: '/env/override.jsonl' }, existsSync: () => true });
+    assert.equal(a.type === 'gpui' && a.sessionFile, '/pi/own.jsonl');
+    assert.equal(b.type === 'gpui' && b.sessionFile, '/env/override.jsonl');
+  });
+
   test('GPUI not detected if instance file does not exist', () => {
     const host = detectInteractiveHost({
       ctx: rpcCtx(),
@@ -469,6 +478,20 @@ describe('probeGpuiFocus', () => {
     assert.equal(result, 'unknown');
   });
 
+  test('a session in no tab is hidden (unfocused) when the caller asks for it; the default stays unknown', () => {
+    const base = { instancePath: '/app/instance.json', sessionFile: '/path/to/nowhere.jsonl', readFileSync: () => mockWorkspaces(0, 0, '/other') };
+    assert.equal(probeGpuiFocus({ ...base, hideUnlisted: true }), 'unfocused');
+    assert.equal(probeGpuiFocus(base), 'unknown');
+    assert.equal(probeGpuiFocus({ ...base, hideUnlisted: true, readFileSync: () => '{broken' }), 'unknown');
+  });
+
+  test('split layout: only the focused pane of the active tab is focused', () => {
+    const split = (focused: number) => JSON.stringify({ current: 0, workspaces: [{ active_tab: 0, tabs: [{ focused, layout: { split: { direction: 'horizontal', first: { leaf: { session: '/s/left.jsonl' } }, second: { leaf: { session: '/s/right.jsonl' } } } } }] }] });
+    const at = (sessionFile: string, focused: number) => probeGpuiFocus({ instancePath: '/app/instance.json', sessionFile, readFileSync: () => split(focused) });
+    assert.deepEqual([at('/s/left.jsonl', 0), at('/s/right.jsonl', 0)], ['focused', 'unfocused']);
+    assert.deepEqual([at('/s/left.jsonl', 1), at('/s/right.jsonl', 1)], ['unfocused', 'focused']);
+  });
+
   test('returns unknown on file read error', () => {
     const result = probeGpuiFocus({
       instancePath: '/app/instance.json',
@@ -587,6 +610,15 @@ describe('createUniversalFocusCheck', () => {
       }),
     });
     assert.equal(await check(), 'focused');
+  });
+
+  test('GPUI host hides a session that no tab holds', async () => {
+    const check = createUniversalFocusCheck({
+      host: { type: 'gpui', instancePath: '/app/instance.json', sessionFile: '/helper.jsonl', focusSource: 'workspaces' },
+      env: {},
+      readFileSync: () => JSON.stringify({ current: 0, workspaces: [{ tabs: [{ layout: { leaf: { session: '/session.jsonl' } } }], active_tab: 0 }] }),
+    });
+    assert.equal(await check(), 'unfocused');
   });
 
   test('Rex host uses probeRexFocus', async () => {

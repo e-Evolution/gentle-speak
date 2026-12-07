@@ -64,8 +64,10 @@ export async function readFrontmostBundleId(opts: { exec?: HerdrExec; timeoutMs:
 export interface ProbeGpuiFocusOptions {
   /** Path to the GPUI instance.json file */
   instancePath: string;
-  /** Path to this session's .jsonl file (from PI_SESSION_FILE) */
+  /** Path to this session's .jsonl file (Pi's session manager, or the PI_SESSION_FILE override) */
   sessionFile: string;
+  /** Answer `unfocused` (never speaks) for a session that no tab holds in a readable file; default is `unknown`. */
+  hideUnlisted?: boolean;
   /** Timeout for file reads (default 100ms since it's local fs) */
   timeoutMs?: number;
   /** Optional: inject fs.readFileSync for testing */
@@ -85,56 +87,52 @@ export interface ProbeGpuiFocusOptions {
 export function probeGpuiFocus(opts: ProbeGpuiFocusOptions): FocusState {
   const { instancePath, sessionFile } = opts;
   const readFile = opts.readFileSync ?? fs.readFileSync;
-  
+
   if (!sessionFile) return 'unknown';
-  
+
   try {
     // workspaces.json is in the same directory as instance.json
     const workspacesPath = path.join(path.dirname(instancePath), 'workspaces.json');
     const data = JSON.parse(readFile(workspacesPath, 'utf8')) as {
-      version?: number;
       current?: number;
-      workspaces?: Array<{
-        name?: string;
-        tabs?: Array<{
-          layout?: {
-            leaf?: {
-              session?: string;
-            };
-          };
-        }>;
-        active_tab?: number;
-      }>;
+      workspaces?: Array<{ tabs?: Array<{ layout?: unknown; focused?: number }>; active_tab?: number }>;
     };
-    
-    if (!data.workspaces || typeof data.current !== 'number') return 'unknown';
-    
-    // Find which workspace and tab contains this session
+
+    if (!Array.isArray(data.workspaces) || typeof data.current !== 'number') return 'unknown';
+
     for (let wsIndex = 0; wsIndex < data.workspaces.length; wsIndex++) {
       const workspace = data.workspaces[wsIndex];
-      if (!workspace?.tabs) continue;
-      
+      if (!Array.isArray(workspace?.tabs)) continue;
+
       for (let tabIndex = 0; tabIndex < workspace.tabs.length; tabIndex++) {
         const tab = workspace.tabs[tabIndex];
-        const tabSession = tab?.layout?.leaf?.session;
-        
-        // Check if this tab's session matches ours
-        if (tabSession === sessionFile) {
-          // This tab contains our session
-          const isActiveTab = workspace.active_tab === tabIndex;
-          const isCurrentWorkspace = data.current === wsIndex;
-          
-          // Focused only if both: active tab AND current workspace
-          return (isActiveTab && isCurrentWorkspace) ? 'focused' : 'unfocused';
-        }
+        // A tab is one leaf or a tree of split panes; `focused` is the index of the focused pane in reading order.
+        const panes = gpuiLeaves(tab?.layout);
+        const pane = panes.findIndex(leaf => leaf.session === sessionFile);
+        if (pane < 0) continue;
+        const focusedPane = panes.length > 1 ? (typeof tab.focused === 'number' ? tab.focused : 0) : 0;
+        const focused = workspace.active_tab === tabIndex && data.current === wsIndex && pane === focusedPane;
+        return focused ? 'focused' : 'unfocused';
       }
     }
-    
-    // Session not found in any workspace - shouldn't happen but treat as unknown
-    return 'unknown';
+
+    // A readable file that holds no tab for this session: a conversation the user never sees.
+    return opts.hideUnlisted ? 'unfocused' : 'unknown';
   } catch {
     return 'unknown';
   }
+}
+
+/** The leaves of a tab layout in reading order (a plain leaf, or any nesting of split nodes). */
+function gpuiLeaves(layout: unknown, out: Array<{ session?: string }> = []): Array<{ session?: string }> {
+  if (!layout || typeof layout !== 'object' || out.length > 64) return out;
+  const node = layout as Record<string, unknown>;
+  if (node.leaf && typeof node.leaf === 'object') { out.push(node.leaf as { session?: string }); return out; }
+  for (const child of Object.values(node)) {
+    if (Array.isArray(child)) child.forEach(c => gpuiLeaves(c, out));
+    else gpuiLeaves(child, out);
+  }
+  return out;
 }
 
 // ============================================================================
@@ -413,6 +411,7 @@ export function createUniversalFocusCheck(opts: UniversalFocusCheckOptions): () 
       return async () => probeGpuiFocus({
         instancePath: host.instancePath,
         sessionFile: host.sessionFile,
+        hideUnlisted: true,
         timeoutMs: ms,
         readFileSync: readFile,
       });

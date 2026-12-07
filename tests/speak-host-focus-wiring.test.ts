@@ -33,9 +33,9 @@ const msg = (text: string) => [{ type: 'message', message: { role: 'assistant', 
 const mk = () => mkdtempSync(join(tmpdir(), 'speak-host-wiring-'));
 const save = (home: string, patch: Record<string, unknown> = {}) => writeFileSync(join(home, 'speak-settings.json'), JSON.stringify({ schema: SPEAK_SETTINGS_SCHEMA, ...DEFAULT_SPEAK_SETTINGS, enabled: true, mode: 'all', ...patch }));
 
-function host(home: string, o: { env: Record<string, string>; exec?: (f: string, a: string[]) => Promise<string>; mode?: string }, execs: string[][] = []) {
+function host(home: string, o: { env: Record<string, string>; exec?: (f: string, a: string[]) => Promise<string>; mode?: string; sessionFile?: string }, execs: string[][] = []) {
   const children: any[] = []; const events = new Map<string, Function>();
-  const ctx: any = { cwd: '/work/gentle-theme', mode: o.mode ?? 'rpc', hasUI: true, isIdle: () => true, sessionManager: { getHeader: () => ({ type: 'session' }), getBranch: () => msg('Resultado listo.') }, ui: { setStatus() {}, notify() {}, confirm: async () => false, select: async () => undefined, input: async () => undefined } };
+  const ctx: any = { cwd: '/work/gentle-theme', mode: o.mode ?? 'rpc', hasUI: true, isIdle: () => true, sessionManager: { getHeader: () => ({ type: 'session' }), ...(o.sessionFile ? { getSessionFile: () => o.sessionFile } : {}), getBranch: () => msg('Resultado listo.') }, ui: { setStatus() {}, notify() {}, confirm: async () => false, select: async () => undefined, input: async () => undefined } };
   const spawn = () => { const c: any = Object.assign(new EventEmitter(), { writes: [] as string[], stdout: new EventEmitter(), stderr: new EventEmitter(), kill: () => true }); c.stdin = { write: (l: string) => { c.writes.push(l); return true; } }; children.push(c); return c; };
   gentleSpeak({ on: (n: string, h: Function) => events.set(n, h), registerCommand() {}, registerShortcut() {}, registerTool() {} } as any, home, {
     modelStatus: async () => ({ state: 'installed', path: '/m' }), runtimeStatus: async () => ({ state: 'installed', path: '/r' }), spawn,
@@ -88,4 +88,45 @@ test('gpuiSpeech, rexSpeech and herdrSpeech set to false keep that host quiet; t
   const home2 = mk(); save(home2, { rexSpeech: false });
   const herdr = host(home2, { env: { HERDR_ENV: '1', HERDR_PANE_ID: 'p1' }, exec: async () => JSON.stringify({ result: { pane: { focused: true } } }) });
   const p2 = herdr.settle(); await until(() => herdr.texts().length === 1, 'herdr speech'); herdr.shutdown(); await p2;
+});
+
+// Gentle Shell Desktop starts every tab as its own process without PI_SESSION_FILE: the session is identified through Pi's session manager.
+function gpuiHome(workspaces: unknown) {
+  const home = mk(); save(home);
+  const dir = join(home, 'gpui'); mkdirSync(dir); writeFileSync(join(dir, 'instance.json'), '{}');
+  writeFileSync(join(dir, 'workspaces.json'), typeof workspaces === 'string' ? workspaces : JSON.stringify(workspaces));
+  return { home, dir, env: { GENTLE_SHELL_GPUI_INSTANCE: join(dir, 'instance.json') } };
+}
+const tab = (session: string) => ({ layout: { leaf: { kind: 'agent', session } }, focused: 0 });
+const two = (active: number) => ({ current: 0, workspaces: [{ active_tab: active, tabs: [tab('/s/a.jsonl'), tab('/s/b.jsonl')] }] });
+
+test('GPUI session without PI_SESSION_FILE is identified by its session file and speaks at once when its tab is the active one', async () => {
+  const g = gpuiHome(two(0));
+  const t = host(g.home, { env: g.env, sessionFile: '/s/a.jsonl' });
+  const p = t.settle(); await until(() => t.texts().length === 1, 'speech');
+  assert.deepEqual(t.texts(), ['Resultado listo.']); t.shutdown(); await p;
+});
+
+test('GPUI session in a background tab keeps its latest result and speaks it when the user enters that tab', async () => {
+  const g = gpuiHome(two(1));
+  const t = host(g.home, { env: g.env, sessionFile: '/s/a.jsonl' });
+  const p = t.settle(); await quiet(80); assert.equal(t.children.length, 0);
+  writeFileSync(join(g.dir, 'workspaces.json'), JSON.stringify(two(0)));
+  await until(() => t.texts().length === 1, 'speech after entering the tab');
+  assert.deepEqual(t.texts(), ['Resultado listo.']); t.shutdown(); await p;
+});
+
+test('GPUI session that no tab of a readable workspaces.json holds never speaks, even when nothing else is focused', async () => {
+  const g = gpuiHome(two(0));
+  const t = host(g.home, { env: g.env, sessionFile: '/s/hidden-helper.jsonl' });
+  const p = t.settle(); await quiet(1300); assert.equal(t.children.length, 0); t.shutdown(); await p;
+});
+
+test('GPUI session without any session identity or with a malformed workspaces.json still speaks in turn with the project prefix', async () => {
+  for (const [ws, sessionFile] of [[two(0), undefined], ['{broken', '/s/a.jsonl']] as const) {
+    const g = gpuiHome(ws);
+    const t = host(g.home, { env: g.env, sessionFile });
+    const p = t.settle(); await until(() => t.texts().length === 1, 'speech');
+    assert.deepEqual(t.texts(), ['gentle-theme: Resultado listo.']); t.shutdown(); await p;
+  }
 });

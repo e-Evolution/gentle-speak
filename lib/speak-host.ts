@@ -60,7 +60,7 @@ export interface DotHost {
  * 
  * Environment variables:
  * - GENTLE_SHELL_GPUI_INSTANCE: Path to instance.json with port/token
- * - PI_SESSION_FILE: Path to this session's .jsonl file (used to find tab)
+ * - PI_SESSION_FILE: optional override of this session's .jsonl file (Pi's session manager answers otherwise)
  * - __CFBundleIdentifier: "io.github.ismaelosuna7824.gentle-shell-gpui" on macOS
  */
 export interface GpuiHost {
@@ -217,6 +217,8 @@ export interface HostDetectionContext {
   /** Session manager with header info */
   sessionManager: {
     getHeader(): { type?: string; parentSession?: unknown } | undefined;
+    /** Pi's own session file; Gentle Shell Desktop does not export it in the environment. */
+    getSessionFile?(): string | undefined;
   };
 }
 
@@ -336,7 +338,10 @@ export function detectInteractiveHost(opts: HostDetectionOptions): InteractiveHo
   
   // 3. GPUI Desktop app
   const gpuiInstance = env.GENTLE_SHELL_GPUI_INSTANCE;
-  const sessionFile = env.PI_SESSION_FILE;
+  // PI_SESSION_FILE stays an optional override; Pi's own session manager identifies the session otherwise.
+  let ownSessionFile: string | undefined;
+  try { ownSessionFile = ctx.sessionManager.getSessionFile?.(); } catch { /* unidentified */ }
+  const sessionFile = env.PI_SESSION_FILE || ownSessionFile;
   if (gpuiInstance && typeof gpuiInstance === 'string' && existsSync(gpuiInstance)) {
     return {
       type: 'gpui',

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- **Tables and special characters no longer stall speech.** Text is cleaned before any voice speaks it: tables are read row by row without pipes or separators, links become "un enlace a github.com", paths become the file name, symbols such as ✅ ❌ → ≥ % are converted to words, the common emoji are said as a short interjection (🎉 "¡genial!", 🚀 "¡vamos!") and other emoji and decoration are removed; separators between phrases become a pause and C++, C# and F# are spoken by name.
+
 ## 0.2.0 - 2026-12-06
 
 ### Features

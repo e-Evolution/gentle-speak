@@ -404,3 +404,14 @@ test('S12: Dot\'s root RPC session speculates and plays with the `Dot: ` prefix,
     void done;
   } finally { h.close(); }
 });
+
+test('streamed tables, emoji, links and decoration reach the Qwen synth request only as cleaned prose', async () => {
+  const h = setup();
+  try {
+    await h.stream('Listo, pasó todo 🎉. Mira https://github.com/e-Evolution/gentle-speak ahora.\n\n| Host | Foco |\n|------|------|\n| Rex | rex block get |\n━━━━━━━━━━\n\nFin. Resto');
+    await h.ready();
+    for (let n = 1; n <= 5; n++) { await h.answer(n); if (n < 5) await until(() => h.synths().length === n + 1, `synth #${n + 1}`); }
+    assert.deepEqual(h.synthTexts(), ['Listo, pasó todo, ¡genial!', 'Mira un enlace a github.com ahora.', 'Host, Foco.', 'Rex, rex block get.', 'Fin.']);
+    for (const t of h.synthTexts()) assert.doesNotMatch(t, /[|─━]|\p{Extended_Pictographic}|https?:/u);
+  } finally { h.close(); }
+});

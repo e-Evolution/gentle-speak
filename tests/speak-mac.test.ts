@@ -566,3 +566,12 @@ test('S16 the fallback notice names the system voice off macOS and still the Mac
   assert.equal(fallbackNotes(m).length, 1);
   m.finishSay(); m.shutdown();
 });
+
+test('tool: the speak tool cleans tables, links and symbols before any voice gets the text', async () => {
+  const s = setup();
+  const run = s.tool('Resultado:\n| A | B |\n|---|---|\n| 1 | 2 |\nVer https://github.com/e-Evolution/gentle-speak ✅ 🚀');
+  await until(() => s.sayCalls.length === 1, 'say');
+  assert.equal(s.sayCalls[0].text, 'Resultado: A, B. 1, 2. Ver un enlace a github.com sí, ¡vamos!');
+  s.finishSay();
+  assert.equal((await run).content[0].text, 'Speech completed.');
+});

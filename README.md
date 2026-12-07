@@ -35,7 +35,7 @@ Try it once without installing: `gentle-shell -- -e ./extensions/gentle-speak.ts
 
 ## Usage
 
-**Auto-speech.** When an agent run settles, gentle-speak decides whether to speak the final assistant prose. Code blocks, diffs and tool output are never spoken, nor are turns that call tools. Modes (`/speak` → **Mode: …**):
+**Auto-speech.** When an agent run settles, gentle-speak decides whether to speak the final assistant prose. Code blocks, diffs and tool output are never spoken, nor are turns that call tools. The text is cleaned for every voice first: tables are read row by row without pipes, links and paths are summarized, symbols are converted to words or removed. Modes (`/speak` → **Mode: …**):
 
 | Mode | What is spoken |
 |------|----------------|

@@ -11,6 +11,7 @@
  * Email: victor.perez@e-evolution.com, http://www.e-evolution.com , http://github.com/e-Evolution
  * Created by victor.perez@e-evolution.com , www.e-evolution.com
  */
+import { normalizeSpeech } from '../lib/speak-normalize.ts';
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { spawn as spawnChild, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { appendFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -460,7 +461,12 @@ export default function gentleSpeak(pi: ExtensionAPI, speakHome?: string, depend
     try { return await speakNow(text, ctx, signal, prepared); }
     finally { if (prepared && !prepared.taken) { prepared.taken = true; discardPrepared(prepared); } }
   }
+  /** Control characters other than line breaks and tabs are never speech; the normalizer would otherwise hide them. */
+  const RAW_CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f]/;
   async function speakNow(text: string, ctx: ExtensionContext, signal: AbortSignal | undefined, prepared: Prepared | undefined) {
+    // The single point where any text becomes speech: every path and every voice gets the same cleaned text (idempotent for text the filter already cleaned).
+    if (RAW_CONTROL.test(text)) return result('Invalid speech text.', true);
+    text = normalizeSpeech(text) ?? '';
     if (stopped || !speaker(ctx)) return result('Speech requires an interactive parent TUI session.', true);
     if (!text.trim() || text.length > 4000 || /[\x00-\x1f]/.test(text)) return result('Invalid speech text.', true);
     const settings = readSpeakSettings(settingsDir);
@@ -973,7 +979,9 @@ export default function gentleSpeak(pi: ExtensionAPI, speakHome?: string, depend
     name: 'speak', label: 'Speak', description: 'Speak a short message in the parent interactive TUI after local voice installation.',
     parameters: { type: 'object', properties: { text: { type: 'string', maxLength: 4000 } }, required: ['text'], additionalProperties: false },
     async execute(_id, params, signal, _update, ctx) {
-      const text = dotSession(ctx) ? dotText(params.text) : params.text;
+      if (RAW_CONTROL.test(params.text)) return result('Invalid speech text.', true);
+      const cleaned = normalizeSpeech(params.text) ?? ''; // multi-line markdown must be cleaned before the validity gate
+      const text = dotSession(ctx) && cleaned ? dotText(cleaned) : cleaned;
       const refused = unspeakable(text, ctx);
       if (refused) return refused;
       return (await deliver(text, ctx, signal, false)) ?? result('Speech deferred until this pane has focus.');

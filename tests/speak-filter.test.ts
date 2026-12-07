@@ -61,6 +61,58 @@ test('speaks only on the stop reason pi-ai emits for a finished answer', () => {
 });
 
 test('drops markdown emphasis markers and brackets left empty by removed inline code', () => {
-  assert.equal(filterSettledSpeech([assistant('Corrí la suite: **151/151**, *todo* verde (`npm test`).')], 'all'), 'Corrí la suite: 151/151, todo verde.');
+  assert.equal(filterSettledSpeech([assistant('Corrí la suite: **151/151**, *todo* verde (`npm test`).')], 'all'), 'Corrí la suite: 151 de 151, todo verde.');
   assert.equal(filterSettledSpeech([assistant('Tu configuración actual** (`settings.json`): __on__ [`x`].')], 'all'), 'Tu configuración actual: on.');
+});
+
+const spoken = (text: string) => filterSettledSpeech([assistant(text)], 'all');
+
+test('tables are read row by row without pipes or separators; decoration lines are dropped', () => {
+  assert.equal(spoken('| Host | Foco |\n|------|------|\n| Rex | rex block get |'), 'Host, Foco. Rex, rex block get.');
+  assert.equal(spoken('Antes.\n\n| A | B |\n|---|:---:|\n| 1 | 2 |\n| 3 | |\n\nDespués.\n---\n━━━━━━━━━━\n***\n___\nFin.'), 'Antes. A, B. 1, 2. 3. Después. Fin.');
+  assert.equal(spoken('Datos:\nA | B\n--|--\n1 | ✅\nListo.'), 'Datos: A, B. 1, sí. Listo.');
+});
+
+test('links read as the site and paths as the file name', () => {
+  assert.equal(spoken('ver lib/speak-host.ts:246 y https://github.com/e-Evolution/gentle-speak'), 'ver speak-host.ts y un enlace a github.com');
+  assert.equal(spoken('Abre https://www.example.org:8080/a?b=1. Luego /usr/local/bin/tool:3:4 y ~/notas/a.md.'), 'Abre un enlace a example.org. Luego tool y a.md.');
+  assert.equal(spoken('Quedan 3/4 y 835/835 casos.'), 'Quedan 3 de 4 y 835 de 835 casos.');
+});
+
+test('useful symbols are converted and every other symbol or emoji is removed', () => {
+  assert.equal(spoken('Terminal ✅, Rex ❌, 835/835 ✔️ 🚀'), 'Terminal sí, Rex no, 835 de 835, ¡vamos!');
+  assert.equal(spoken('Cobertura 100% → listo, edad ≥ 18 (⚠️) · «ok» | ━ ★'), 'Cobertura 100 por ciento a listo, edad mayor o igual que 18 (¡ojo!), «ok»');
+  assert.equal(spoken('Canción: ñandú, 東京 y café (¡sí!)'), 'Canción: ñandú, 東京 y café (¡sí!)');
+});
+
+test('a reply with a table, emoji, path and URL becomes clean prose', () => {
+  const reply = 'Listo, esto es lo que encontré:\n\n| Host | Cómo se detecta | Foco |\n|------|-----------------|------|\n| Terminal | sesión TUI ✅ | reportes → Herdr |\n| Rex | ≥ 1 | ❌ desconocido |\n\nResultado: 835/835 ✔️ (100%) · ver lib/speak-host.ts:246 y https://github.com/e-Evolution/gentle-speak 🚀\n━━━━━━━━━━\n¿Seguimos?';
+  const out = spoken(reply);
+  assert.equal(out, 'Listo, esto es lo que encontré: Host, Cómo se detecta, Foco. Terminal, sesión TUI sí, reportes a Herdr. Rex, mayor o igual que 1, no desconocido. Resultado: 835 de 835 (100 por ciento), ver speak-host.ts y un enlace a github.com, ¡vamos! ¿Seguimos?');
+  assert.doesNotMatch(out!, /[|─━]|\p{Extended_Pictographic}|https?:/u);
+});
+
+test('common emoji are spoken as short interjections and the rest are removed', () => {
+  assert.equal(spoken('Listo, pasó todo 🎉'), 'Listo, pasó todo, ¡genial!');
+  assert.equal(spoken('Hecho 🎉🎉🎉. Sigue 👍️ y 🔥 🚀🎉🚀 bien 😅 ⚠ 🦄'), 'Hecho, ¡genial! Sigue, ¡bien! y, ¡buenísimo! ¡vamos! ¡genial! bien, uf ¡ojo!');
+  assert.equal(spoken('🎉 Hola'), '¡genial! Hola');
+  assert.equal(spoken('Hola 🦄 mundo ✔️'), 'Hola mundo');
+});
+
+test('a table row that arrives on its own reads like a row of a whole table; a lone separator is dropped', () => {
+  assert.equal(spoken('| Rex | rex block get |'), 'Rex, rex block get.');
+  assert.equal(spoken('|------|------|'), undefined);
+  assert.equal(spoken('Antes.\n| Rex | uno |\n|---|---|'), 'Antes. Rex, uno.');
+});
+
+test('separators between phrases are said as a comma; hyphenated words and ranges keep their behavior', () => {
+  assert.equal(spoken('(100%) · ver speak-host.ts'), '(100 por ciento), ver speak-host.ts');
+  assert.equal(spoken('Uno — dos – tres · cuatro. — cinco, — seis'), 'Uno, dos, tres, cuatro. cinco, seis');
+  assert.equal(spoken('Rango 1–3 y bien-hecho'), 'Rango 1–3 y bien-hecho');
+});
+
+test('language names with symbols are spoken whole', () => {
+  assert.equal(spoken('Probé C++ y C#'), 'Probé C más más y C sharp');
+  assert.equal(spoken('Usa F# o c# y C++.'), 'Usa F sharp o c y C más más.');
+  assert.equal(spoken('El ABC# y C#sharp quedan'), 'El ABC y C sharp quedan');
 });

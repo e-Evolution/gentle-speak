@@ -11,6 +11,7 @@
  * Email: victor.perez@e-evolution.com, http://www.e-evolution.com , http://github.com/e-Evolution
  * Created by victor.perez@e-evolution.com , www.e-evolution.com
  */
+import { normalizeSpeech } from './speak-normalize.ts';
 import { DEFAULT_SPEAK_SETTINGS, type SpeakMode } from './speak-settings.ts';
 
 /** Minimal read-only shape of Pi's settled-run messages; unknown content is never voiced. */
@@ -30,14 +31,11 @@ function spokenProse(markdown: string): string | undefined {
       else if (marker[1][0] === fence[0] && marker[1].length >= fence.length - 1) fence = undefined;
       continue;
     }
-    if (fence || /^\s*(?:diff --git\b|index [\da-f]+\.\.[\da-f]+\b|---\s|\+\+\+\s|@@\s|\+(?:\s|\S)|-(?!\s)(?:\S)|\\ No newline)/.test(line)) continue;
-    const prose = line.replace(/`+[^`\n]*`+/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/^[\s>*#-]+/, '')
-      // Emphasis markers are formatting, not speech; brackets emptied by removed inline code are noise.
-      .replace(/\*\*|__/g, '').replace(/(^|[\s(])\*(?=\S)([^*\n]*?\S)\*(?=$|[\s),.!?;:])/g, '$1$2').replace(/\(\s*\)|\[\s*\]/g, '')
-      .replace(/\s+/g, ' ').trim();
-    if (prose) lines.push(prose);
+    // A table separator such as `--|--` is not a diff line; the normalizer drops the whole table.
+    if (fence || !/^\s*[-:| ]*\|[-:| ]*$/.test(line) && /^\s*(?:diff --git\b|index [\da-f]+\.\.[\da-f]+\b|---\s|\+\+\+\s|@@\s|\+(?:\s|\S)|-(?!\s)(?:\S)|\\ No newline)/.test(line)) continue;
+    lines.push(line);
   }
-  return lines.join(' ').replace(/\s+([,.!?;:])/g, '$1').trim() || undefined;
+  return normalizeSpeech(lines.join('\n'));
 }
 
 /** Returns only safe final assistant prose; summary generation is intentionally left to the caller (summary mode returns undefined here). */

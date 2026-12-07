@@ -32,7 +32,7 @@ Nunca lee:
 - bloques de código, diffs ni salida de herramientas;
 - turnos que llaman a herramientas.
 
-Antes de hablar, el texto se limpia para todas las voces: las tablas se leen fila por fila sin barras ni separadores, los enlaces se resumen («un enlace a github.com»), las rutas quedan como el nombre del archivo, símbolos como ✅ ❌ → ≥ % se convierten en palabras los emojis más comunes se dicen como una interjección corta (🎉 «¡genial!») y los demás emojis y adornos se eliminan. Un punto medio, una raya o un guion largo entre frases se dice como una pausa, y C++, C# y F# se dicen «C más más», «C sharp» y «F sharp».
+Antes de hablar, el texto se limpia para todas las voces: las tablas se leen fila por fila sin barras ni separadores, los enlaces se resumen («un enlace a github.com»), las rutas quedan como el nombre del archivo, símbolos como ✅ ❌ → ≥ % se convierten en palabras los emojis más comunes se dicen como una interjección corta (🎉 «¡genial!», 🤔 «mmm», 💡 «¡idea!»; una tabla fija de unos 75 emojis comunes) y todos los demás emojis y adornos se eliminan. Un punto medio, una raya o un guion largo entre frases se dice como una pausa, y C++, C# y F# se dicen «C más más», «C sharp» y «F sharp».
 
 Las sesiones RPC, print, JSON y las sesiones hijas delegadas nunca hablan. La única excepción es la sesión raíz de Gentle Dot; consulta [Gentle Dot](gentle-dot.md). Recargar o cerrar detiene el audio y descarta la voz pendiente.
 

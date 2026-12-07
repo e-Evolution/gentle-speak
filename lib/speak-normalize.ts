@@ -18,16 +18,27 @@
  * Pure and idempotent; operates on the raw multi-line text so tables are found before lines are joined.
  */
 
+import { EMOJI_INTERJECTIONS, EMOJI_WORDS } from './speak-emoji.ts';
+
 const TABLE_SEPARATOR = /^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$/;
 const DECORATION = /^\s*(?:(?:-{3,}|\*{3,}|_{3,})|[\s─-╿]+)\s*$/;
 const URL = /(?:https?:\/\/|www\.)[^\s<>"'()[\]]+/giu;
 const PATH = /(?<![\w@.+\/-])((?:~|\.{1,2})?\/?(?:[\w@.+-]+\/)+)([\w@+-](?:[\w@.+-]*[\w@+-])?)((?::\d+){1,2})?/gu;
-const DISALLOWED = /[^\p{L}\p{M}\p{N}\s.,;:!?¿¡'’"“”«»()\-–—…\uE000-\uE005]/gu;
-/** The common emoji said as a short interjection; each stands for one private-use placeholder until the surrounding text is cleaned. */
-const INTERJECTIONS = ['¡genial!', '¡vamos!', '¡bien!', '¡ojo!', '¡buenísimo!', 'uf'];
-const EMOJI_CODES = ['🎉', '🚀', '👍', '⚠', '🔥', '😅'];
-const EMOJI_RUN = /(?:(?:🎉|🚀|👍|⚠|🔥|😅)[\uFE0F\u{1F3FB}-\u{1F3FF}]?)+/gu;
-const PLACEHOLDERS = /\s*([\uE000-\uE005]+)/g;
+const DISALLOWED = /[^\p{L}\p{M}\p{N}\s.,;:!?¿¡'’"“”«»()\-–—…\uE000-\uE0FF]/gu;
+/** Each table emoji stands for one private-use placeholder until the surrounding text is cleaned. */
+const EMOJI_CODES = Object.keys(EMOJI_INTERJECTIONS);
+const MARK = '[\\uFE0F\\u{1F3FB}-\\u{1F3FF}]';
+const ATOM = `\\p{Extended_Pictographic}${MARK}*`;
+/** A ZWJ sequence is one picture: removed whole so no piece of it is spoken. */
+const ZWJ_SEQUENCE = new RegExp(`${ATOM}(?:\\u200D${ATOM})+`, 'gu');
+const EMOJI_RUN = new RegExp(`(?:(?:${EMOJI_CODES.join('|')})${MARK}?)+`, 'gu');
+/** A table emoji followed only by gender signs, skin tones and U+FE0F is that emoji; the signs are dropped. */
+function genderVariant(sequence: string): string | undefined {
+  const base = sequence.replace(/\u200D[\u2640\u2642][\uFE0F\u{1F3FB}-\u{1F3FF}]*/gu, '');
+  if (base.includes('\u200D')) return undefined;
+  return EMOJI_CODES.includes(base.replace(/[\uFE0F\u{1F3FB}-\u{1F3FF}]/gu, '')) ? base : undefined;
+}
+const PLACEHOLDERS = /\s*([\uE000-\uE0FF]+)/g;
 const LANGUAGE = /(?<![\p{L}\p{N}_])(?:C(?:\+\+|#)|F#)(?![\p{L}\p{N}_+#])/gu;
 /** A dot, em dash or en dash standing alone between phrases is a pause. */
 const PAUSE = /(?<=\S)[ \t]+[·—–][ \t]+(?=\S)/g;
@@ -61,12 +72,13 @@ function speakLine(line: string): string {
       return /^[~./]/.test(dirs) || slashes >= 2 || /\.[A-Za-z]\w*$/.test(base) ? base : whole;
     })
     .replace(/(?<![\d/])(\d+)\/(\d+)(?![\d/])/g, '$1 de $2')
+    .replace(ZWJ_SEQUENCE, sequence => genderVariant(sequence) ?? ' ')
     .replace(EMOJI_RUN, run => ` ${[...new Set([...run.replace(/[\uFE0F\u{1F3FB}-\u{1F3FF}]/gu, '')].map(e => EMOJI_CODES.indexOf(e)))].map(i => String.fromCharCode(0xE000 + i)).join('')} `)
-    .replace(/%/g, ' por ciento').replace(/✅/g, ' sí ').replace(/❌/g, ' no ').replace(/→/g, ' a ').replace(/≥/g, ' mayor o igual que ')
+    .replace(/%/g, ' por ciento').replace(/[✅❌]/gu, e => ` ${EMOJI_WORDS[e]} `).replace(/→/g, ' a ').replace(/≥/g, ' mayor o igual que ')
     .replace(/[\uFE0F\u200D\u20E3]/g, '').replace(DISALLOWED, ' ')
     .replace(/\(\s*\)|\[\s*\]/g, '').replace(/\s+/g, ' ')
     // An interjection follows prose after a comma and replaces the emoji in place after punctuation or at the start.
-    .replace(PLACEHOLDERS, (_all, marks: string, offset: number, whole: string) => `${/[\p{L}\p{N})"'’”»…]$/u.test(whole.slice(0, offset)) ? ', ' : offset ? ' ' : ''}${[...marks].map(c => INTERJECTIONS[c.charCodeAt(0) - 0xE000]).join(' ')}`)
+    .replace(PLACEHOLDERS, (_all, marks: string, offset: number, whole: string) => `${/[\p{L}\p{N})"'’”»…]$/u.test(whole.slice(0, offset)) ? ', ' : offset ? ' ' : ''}${[...marks].map(c => EMOJI_INTERJECTIONS[EMOJI_CODES[c.charCodeAt(0) - 0xE000]]).join(' ')}`)
     .replace(/!\s*\./g, '!')
     .replace(/\s+([,.!?;:)])/g, '$1').replace(/\(\s+/g, '(').replace(/([,;:])(?:\s*[,;:])+/g, '$1')
     .replace(/^[\s,;:]+/, '').trim();

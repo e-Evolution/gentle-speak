@@ -421,7 +421,15 @@ test('S19 (verify W1): every playback error line carries a non-empty, path-free 
     h.send({ schema, type: 'shutdown' }); await h.done;
   }
 }));
-test('S19 (verify W2): a WAV that cannot be read is reported as an unreadable part', { skip: process.getuid?.() === 0 }, async () => playFixture(async (runtime, dir) => {
+// A directory where a WAV is expected exists but cannot be read as a file: portable on every OS.
+test('S19 (verify W2): a part that exists but is not a readable file is reported as an unreadable part', async () => playFixture(async (runtime, dir) => {
+  const wav = join(dir, 'not-a-file.wav'); await mkdir(wav);
+  const h = harness(() => { throw Error('should not load'); }); h.send(play(wav, runtime, 7));
+  assert.deepEqual(await firstLine(h), { schema, type: 'error', code: 'playback', id: 7, cause: 'audio part unreadable' });
+  h.send({ schema, type: 'shutdown' }); await h.done;
+}));
+// chmod only blocks reads on POSIX (Windows ignores it; root bypasses it).
+test('S19 (verify W2): a WAV whose permissions forbid reading is reported as an unreadable part', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => playFixture(async (runtime, dir) => {
   const wav = join(dir, 'locked.wav'); await writeFile(wav, wavBytes([1000])); await chmod(wav, 0);
   try {
     const h = harness(() => { throw Error('should not load'); }); h.send(play(wav, runtime, 7));
@@ -440,7 +448,10 @@ test('S19 (verify W3): a missing audio runtime reports the runtime cause', async
 // Review follow-ups on T67 (L150): each cause matches what actually failed.
 test('S19: a part path that exists but cannot be inspected reads as unreadable, and only a missing part reads as missing', async () => playFixture(async (runtime, dir) => {
   const file = join(dir, 'file.wav'); await writeFile(file, wavBytes([1000]));
-  const cases: Array<[string, string]> = [[join(dir, 'gone.wav'), 'audio part missing'], [join(file, 'under-a-file.wav'), 'audio part unreadable']];
+  await mkdir(join(dir, 'a-directory.wav'));
+  const cases: Array<[string, string]> = [[join(dir, 'gone.wav'), 'audio part missing'], [join(dir, 'a-directory.wav'), 'audio part unreadable']];
+  // Under a regular file, POSIX stat fails with ENOTDIR (exists-but-uninspectable); Windows reports ENOENT, so that sub-case is POSIX-only.
+  if (process.platform !== 'win32') cases.push([join(file, 'under-a-file.wav'), 'audio part unreadable']);
   let id = 0;
   for (const [wav, cause] of cases) {
     const h = harness(() => { throw Error('should not load'); }); id++;

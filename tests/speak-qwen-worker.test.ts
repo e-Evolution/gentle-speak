@@ -198,7 +198,7 @@ test('every Qwen generation is capped in proportion to its text (min(4096, max(7
     w.send(synth(s, { id: 8, text: 'Una frase de prueba. '.repeat(11).trim() })); // 230 chars, one group
     await w.until(l => l.filter(m => m.type === 'done').length === 2);
     const calls = readFileSync(record, 'utf8').trim().split('\n').map(line => JSON.parse(line));
-    assert.deepEqual(calls.map(c => c.max_tokens), [75, Math.ceil(230 / 3) * 6]);
+    assert.deepEqual(calls.map(c => c.max_tokens), [83, Math.ceil(230 / 3) * 6]);
     assert.ok(calls[1].max_tokens / 12.5 <= 41, 'a 250-character group never exceeds about 40 seconds');
     w.send({ schema, type: 'shutdown' });
     assert.equal(await w.exited, 0);
@@ -226,5 +226,34 @@ test('a group that never stops is cut, warned about and skipped; later groups st
     assert.ok(w.lines.indexOf(warnings[0]) < w.lines.indexOf(chunks.at(-1)));
     w.send(synth(s, { id: 9, text: 'Hola otra vez.' })); // same worker, no restart
     await w.until(l => l.some(m => m.type === 'done' && m.id === 9));
+  } finally { w.child.kill(); s.close(); }
+});
+
+const budgetFrames = (chars: number) => Math.ceil(Math.max(6, 2 * chars / 14) * 12.5 * 1.1);
+
+test('the frame cap is never tighter than the duration budget, even for a digit-dense group with few tokens', { skip }, async () => {
+  const s = scratch(); const record = join(s.dir, 'record.jsonl');
+  const w = start({ ...FAKE_MODEL_ENV, GENTLE_SPEAK_QWEN_FAKE_PARTS: '1', GENTLE_SPEAK_QWEN_FAKE_DELAY: '0', GENTLE_SPEAK_QWEN_FAKE_RECORD: record, GENTLE_SPEAK_QWEN_FAKE_TOKENS: '10' });
+  try {
+    await w.until(l => l.length >= 1);
+    const text = '4,916.37 205.48 318.92 0.07 '.repeat(8).trim(); // dense numbers: few tokens, long to say
+    w.send(synth(s, { text }));
+    await w.until(l => l.some(m => m.type === 'done'));
+    const [call] = readFileSync(record, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    assert.ok(call.max_tokens >= budgetFrames(text.length), `cap ${call.max_tokens} >= ${budgetFrames(text.length)} frames`);
+    assert.ok(call.max_tokens <= 4096);
+  } finally { w.child.kill(); s.close(); }
+});
+
+test('a legitimate group whose audio lands just under its budget is not flagged and sends no warning', { skip }, async () => {
+  const s = scratch();
+  const w = start({ ...FAKE_MODEL_ENV, GENTLE_SPEAK_QWEN_FAKE_PARTS: '71', GENTLE_SPEAK_QWEN_FAKE_DELAY: '0', GENTLE_SPEAK_QWEN_FAKE_TOKENS: '5' });
+  try {
+    await w.until(l => l.length >= 1);
+    w.send(synth(s, { text: 'a'.repeat(100) })); // budget 14.29 s; 71 parts of 0.2 s = 14.2 s
+    await w.until(l => l.some(m => m.type === 'done' || m.type === 'error'));
+    assert.deepEqual(w.lines.at(-1), { schema, type: 'done', id: 7 });
+    assert.equal(w.lines.filter(m => m.type === 'warning').length, 0);
+    assert.equal(w.lines.filter(m => m.type === 'chunk').length, 71, 'every part was sent');
   } finally { w.child.kill(); s.close(); }
 });

@@ -80,9 +80,9 @@ function speakLine(line: string): string {
     .replace(/(?<![\d/])(\d+)\/(\d+)(?![\d/])/g, '$1 de $2')
     .replace(ZWJ_SEQUENCE, sequence => genderVariant(sequence) ?? ' ')
     .replace(EMOJI_RUN, run => ` ${[...new Set([...run.replace(/[\uFE0F\u{1F3FB}-\u{1F3FF}]/gu, '')].map(e => EMOJI_CODES.indexOf(e)))].map(i => String.fromCharCode(0xE000 + i)).join('')} `)
-    .replace(/%/g, ' por ciento').replace(/[✅❌]/gu, e => ` ${EMOJI_WORDS[e]} `).replace(ORPHAN_LINE, ' ').replace(/->|=>|→/g, ' a ').replace(/>=|≥/g, ' mayor o igual que ').replace(/<=|≤/g, ' menor o igual que ')
-    .replace(/!=|≠/g, ' distinto de ').replace(/=/g, ' igual a ').replace(/[−]|(?<=\d) - (?=\d)/g, ' menos ').replace(/×/g, ' por ')
-    .replace(/</g, ' menor que ').replace(/>/g, ' mayor que ').replace(/±/g, ' más o menos ')
+    .replace(/%/g, ' por ciento').replace(/[✅❌]/gu, e => ` ${EMOJI_WORDS[e]} `).replace(ORPHAN_LINE, ' ').replace(/->|=>|→/g, ' a ').replace(/≥|>=/g, ' mayor o igual que ').replace(/≤|<=/g, ' menor o igual que ')
+    .replace(/!==?|≠/g, ' distinto de ').replace(/={1,3}/g, ' igual a ').replace(/[−]|(?<=\d) - (?=\d)/g, ' menos ').replace(/×/g, ' por ')
+    .replace(/(?<=\S)\s+<\s+(?=\S)/g, ' menor que ').replace(/(?<=\S)\s+>\s+(?=\S)/g, ' mayor que ').replace(/±/g, ' más o menos ')
     .replace(/[\uFE0F\u200D\u20E3]/g, '').replace(DISALLOWED, ' ')
     .replace(/\(\s*\)|\[\s*\]/g, '').replace(/\s+/g, ' ')
     // An interjection follows prose after a comma and replaces the emoji in place after punctuation or at the start.

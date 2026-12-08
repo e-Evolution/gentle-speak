@@ -131,13 +131,14 @@ def split_groups(text, limit=GROUP_CHARS):
     return groups
 
 
-def max_frames_for(tokens):
-    return min(MAX_FRAMES, max(MIN_FRAMES, int(tokens) * FRAMES_PER_TOKEN))
-
-
 def audio_budget_seconds(group):
     """Audio longer than this for the group's text is not speech (about twice the expected duration at speed 1)."""
     return max(MIN_BUDGET_SECONDS, 2 * len(group) / CHARS_PER_SECOND)
+
+
+def max_frames_for(tokens, group):
+    """Hard stop only: never tighter than the duration budget, which is what detects babble (digits take many frames per token)."""
+    return min(MAX_FRAMES, max(MIN_FRAMES, int(tokens) * FRAMES_PER_TOKEN, math.ceil(audio_budget_seconds(group) * CODEC_HZ * 1.1)))
 
 
 def atempo_filter(speed):
@@ -226,7 +227,7 @@ class QwenEngine:
             pass
         if not tokens:
             tokens = -(-len(group) // CHARS_PER_TOKEN)
-        return max_frames_for(tokens)
+        return max_frames_for(tokens, group)
 
     def synthesize(self, group, ref, ref_text, max_tokens=None):
         produced = False
@@ -251,6 +252,9 @@ class FakeModel:
 
     def __init__(self, parts, delay):
         self.parts, self.delay = parts, delay
+        tokens = os.environ.get("GENTLE_SPEAK_QWEN_FAKE_TOKENS")  # a tokenizer that finds this many tokens in any text
+        if tokens:
+            self.tokenizer = type("FakeTokenizer", (), {"encode": staticmethod(lambda text: [0] * int(tokens))})()
 
     def generate(self, text, ref_audio, ref_text, language, stream, max_tokens=None):
         record = os.environ.get("GENTLE_SPEAK_QWEN_FAKE_RECORD")
@@ -305,8 +309,6 @@ def handle_synth(engine, request):
                 raise
             send("chunk", id=ident, seq=seq, wav=path, seconds=seconds)
             seq += 1
-        if not garbled and group_seconds >= max_tokens / CODEC_HZ * 0.97:
-            garbled = True  # ran into the frame cap without EOS
         if garbled:
             log("garbled audio skipped:", len(group), "chars,", round(group_seconds, 1), "s")
             send("warning", message="Qwen produced garbled audio for one part; skipped it")

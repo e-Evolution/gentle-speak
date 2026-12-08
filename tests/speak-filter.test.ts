@@ -131,3 +131,10 @@ test('inline code with a line reference says the file name; orphan line referenc
   assert.equal(spoken('Paso 1.:12-14 y luego :45 listo.'), 'Paso 1. y luego listo.');
   assert.equal(spoken('A las 10:30 y 12:45:10 sigue.'), 'A las 10:30 y 12:45:10 sigue.');
 });
+
+test('< and > are spoken only between spaced operands, <= and >= always; generic types and tags stay code', () => {
+  assert.equal(spoken('Si a < b y 8 > 9, c <= d y e >= f.'), 'Si a menor que b y 8 mayor que 9, c menor o igual que d y e mayor o igual que f.');
+  assert.equal(spoken('Requiere Python >=3.10 y x<=5.'), 'Requiere Python mayor o igual que 3.10 y x menor o igual que 5.');
+  assert.equal(spoken('Si a == b y c === d.'), 'Si a igual a b y c igual a d.');
+  assert.equal(spoken('Usa Map<String, Int> y <div>hola</div>.'), 'Usa Map String, Int y div hola div.');
+});

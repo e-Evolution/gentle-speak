@@ -116,3 +116,18 @@ test('language names with symbols are spoken whole', () => {
   assert.equal(spoken('Usa F# o c# y C++.'), 'Usa F sharp o c y C más más.');
   assert.equal(spoken('El ABC# y C#sharp quedan'), 'El ABC y C sharp quedan');
 });
+
+test('symbols that change the meaning are spoken, not silently removed', () => {
+  assert.equal(spoken('Las peras (7) ≠ las manzanas (9).'), 'Las peras (7) distinto de las manzanas (9).');
+  assert.equal(spoken('Frutas = peras y manzanas.'), 'Frutas igual a peras y manzanas.');
+  assert.equal(spoken('Peso (3.5 − 2.5 = 1.0) y 9 - 8 y 3 × 4.'), 'Peso (3.5 menos 2.5 igual a 1.0) y 9 menos 8 y 3 por 4.');
+  assert.equal(spoken('Si a ≤ b, c < d, e > f, g ± 2, h ≥ 1 → listo.'), 'Si a menor o igual que b, c menor que d, e mayor que f, g más o menos 2, h mayor o igual que 1 a listo.');
+  assert.equal(spoken('Vale ok-ok y pre-fijo.'), 'Vale ok-ok y pre-fijo.');
+});
+
+test('inline code with a line reference says the file name; orphan line references are dropped', () => {
+  assert.equal(spoken('La causa está en `src/Demo.java:12-14` y en `Otro.java:12`.'), 'La causa está en Demo.java y en Otro.java.');
+  assert.equal(spoken('1. `compute()`:12-14 falla.'), '1. falla.');
+  assert.equal(spoken('Paso 1.:12-14 y luego :45 listo.'), 'Paso 1. y luego listo.');
+  assert.equal(spoken('A las 10:30 y 12:45:10 sigue.'), 'A las 10:30 y 12:45:10 sigue.');
+});

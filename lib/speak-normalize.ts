@@ -42,6 +42,12 @@ const PLACEHOLDERS = /\s*([\uE000-\uE0FF]+)/g;
 const LANGUAGE = /(?<![\p{L}\p{N}_])(?:C(?:\+\+|#)|F#)(?![\p{L}\p{N}_+#])/gu;
 /** A dot, em dash or en dash standing alone between phrases is a pause. */
 const PAUSE = /(?<=\S)[ \t]+[·—–][ \t]+(?=\S)/g;
+/** Inline code, with a line suffix glued to it (`x`:12-14) that would otherwise be left behind as a number. */
+const INLINE_CODE = /`+([^`\n]*)`+(?::\d+(?:-\d+)?)?/g;
+/** Inline code naming a file with a line suffix is spoken as the file name only. */
+const FILE_REFERENCE = /^(?:[\w@.+~-]*\/)*([\w@+-][\w@.+-]*\.[A-Za-z]\w*):\d+(?:[-:]\d+)?$/;
+/** A line reference with no word before it is what is left of removed code, never a number or a time. */
+const ORPHAN_LINE = /(?<![\p{L}\p{N}]):\d+(?:-\d+)?(?![\d:])/gu;
 const LONE_ROW = /^\s*\|.*\|\s*$/;
 
 /** A table row is spoken as one sentence: pipes dropped, empty cells skipped, cells joined with commas. */
@@ -60,7 +66,7 @@ function siteOf(url: string): { host: string; tail: string } {
 }
 
 function speakLine(line: string): string {
-  return line.replace(/`+[^`\n]*`+/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/^[\s>*#-]+/, '')
+  return line.replace(INLINE_CODE, (_all, code: string) => FILE_REFERENCE.exec(code)?.[1] ?? '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/^[\s>*#-]+/, '')
     // Emphasis markers are formatting, not speech.
     .replace(/\*\*|__/g, '').replace(/(^|[\s(])\*(?=\S)([^*\n]*?\S)\*(?=$|[\s),.!?;:])/g, '$1$2')
     .replace(LANGUAGE, name => name === 'C++' ? 'C más más' : `${name[0]} sharp`)
@@ -74,7 +80,9 @@ function speakLine(line: string): string {
     .replace(/(?<![\d/])(\d+)\/(\d+)(?![\d/])/g, '$1 de $2')
     .replace(ZWJ_SEQUENCE, sequence => genderVariant(sequence) ?? ' ')
     .replace(EMOJI_RUN, run => ` ${[...new Set([...run.replace(/[\uFE0F\u{1F3FB}-\u{1F3FF}]/gu, '')].map(e => EMOJI_CODES.indexOf(e)))].map(i => String.fromCharCode(0xE000 + i)).join('')} `)
-    .replace(/%/g, ' por ciento').replace(/[✅❌]/gu, e => ` ${EMOJI_WORDS[e]} `).replace(/→/g, ' a ').replace(/≥/g, ' mayor o igual que ')
+    .replace(/%/g, ' por ciento').replace(/[✅❌]/gu, e => ` ${EMOJI_WORDS[e]} `).replace(ORPHAN_LINE, ' ').replace(/->|=>|→/g, ' a ').replace(/>=|≥/g, ' mayor o igual que ').replace(/<=|≤/g, ' menor o igual que ')
+    .replace(/!=|≠/g, ' distinto de ').replace(/=/g, ' igual a ').replace(/[−]|(?<=\d) - (?=\d)/g, ' menos ').replace(/×/g, ' por ')
+    .replace(/</g, ' menor que ').replace(/>/g, ' mayor que ').replace(/±/g, ' más o menos ')
     .replace(/[\uFE0F\u200D\u20E3]/g, '').replace(DISALLOWED, ' ')
     .replace(/\(\s*\)|\[\s*\]/g, '').replace(/\s+/g, ' ')
     // An interjection follows prose after a comma and replaces the emoji in place after punctuation or at the start.

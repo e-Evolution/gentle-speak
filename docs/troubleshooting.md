@@ -64,6 +64,10 @@ Usually a stale shared service. A service built from different code is now repla
 2. If it persists, check with `/speak doctor` that mlx-audio and the Base model are installed.
 3. Read `~/.gentle-speak/qwen-service.log`.
 
+### A Qwen voice makes incoherent sound
+
+A Qwen voice can lose track of its text, mostly on dense numbers or code, and keep producing noise instead of words. Each part of the text is now limited in proportion to its length; a part whose audio grows well past what its text needs is cut, skipped with the warning `Qwen produced garbled audio for one part; skipped it`, and the next part is spoken. Symbols such as ≠ = − × are said as words, which also helps. If it happens often, use a shorter reading mode or another voice.
+
 ### Bluetooth headsets
 
 Playback uses the device's own sample rate and tolerates the buffer underruns (xruns) Bluetooth can produce. You may still hear small glitches. A failure reports `Audio playback failed: <cause>`.

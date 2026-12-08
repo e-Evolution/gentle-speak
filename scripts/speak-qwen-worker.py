@@ -37,6 +37,13 @@ QWEN_MODEL_ID = "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-bf16"
 MAX_LINE = 65536
 MAX_TEXT = 4000
 GROUP_CHARS = 250
+CODEC_HZ = 12.5  # Qwen3-TTS codec frames per second of audio
+MAX_FRAMES = 4096  # mlx-audio's own default cap: ~5.5 minutes, far too long for one 250-character group
+FRAMES_PER_TOKEN = 6  # mlx-audio's batch heuristic: min(max_tokens, max(75, tokens * 6))
+MIN_FRAMES = 75
+CHARS_PER_TOKEN = 3  # fallback token estimate when the model exposes no tokenizer
+CHARS_PER_SECOND = 14  # normal Spanish speech at speed 1; the audio budget allows about twice that duration
+MIN_BUDGET_SECONDS = 6.0
 FAKE = os.environ.get("GENTLE_SPEAK_QWEN_FAKE") == "1"
 FAKE_MODEL = os.environ.get("GENTLE_SPEAK_QWEN_FAKE_MODEL") == "1"
 SYNTH_KEYS = {"schema", "type", "id", "text", "ref", "refText", "outDir", "speed"}
@@ -44,6 +51,10 @@ SYNTH_KEYS = {"schema", "type", "id", "text", "ref", "refText", "outDir", "speed
 _out = sys.stdout
 sys.stdout = sys.stderr  # stray prints from libraries must never corrupt the protocol
 _warned = False
+
+
+class GarbledAudio(Exception):
+    """A group's audio outgrew its text-derived budget or hit the frame cap without EOS: the model is babbling."""
 
 
 class OutDirGone(Exception):
@@ -120,6 +131,15 @@ def split_groups(text, limit=GROUP_CHARS):
     return groups
 
 
+def max_frames_for(tokens):
+    return min(MAX_FRAMES, max(MIN_FRAMES, int(tokens) * FRAMES_PER_TOKEN))
+
+
+def audio_budget_seconds(group):
+    """Audio longer than this for the group's text is not speech (about twice the expected duration at speed 1)."""
+    return max(MIN_BUDGET_SECONDS, 2 * len(group) / CHARS_PER_SECOND)
+
+
 def atempo_filter(speed):
     """Pitch-preserving atempo chain; each stage stays within 0.5..1.5."""
     stages, rest = [], speed
@@ -172,7 +192,7 @@ def apply_tempo(path, speed):
 class FakeEngine:
     rate = 24000
 
-    def synthesize(self, group, ref, ref_text):
+    def synthesize(self, group, ref, ref_text, max_tokens=MAX_FRAMES):
         frames = int(self.rate * 0.25)
         data = b"".join(struct.pack("<h", int(8000 * math.sin(2 * math.pi * 440 * i / self.rate))) for i in range(frames))
         yield data, self.rate
@@ -197,9 +217,22 @@ class QwenEngine:
         mx.eval(pcm)
         return np.asarray(pcm).tobytes()
 
-    def synthesize(self, group, ref, ref_text):
+    def max_tokens_for(self, group):
+        """Frame cap proportional to the text, like mlx-audio's batch path, so a model that misses EOS stops soon."""
+        tokens = None
+        try:
+            tokens = len(self.model.tokenizer.encode(group))
+        except Exception:  # noqa: BLE001 - no tokenizer (or an odd one): estimate from characters
+            pass
+        if not tokens:
+            tokens = -(-len(group) // CHARS_PER_TOKEN)
+        return max_frames_for(tokens)
+
+    def synthesize(self, group, ref, ref_text, max_tokens=None):
         produced = False
-        for result in self.model.generate(text=group, ref_audio=ref, ref_text=ref_text, language="Spanish", stream=True):
+        if max_tokens is None:
+            max_tokens = self.max_tokens_for(group)
+        for result in self.model.generate(text=group, ref_audio=ref, ref_text=ref_text, language="Spanish", stream=True, max_tokens=max_tokens):
             produced = True
             yield self.to_pcm([result.audio]), self.rate  # one part at a time: the caller sends it at once
         if not produced:
@@ -219,8 +252,13 @@ class FakeModel:
     def __init__(self, parts, delay):
         self.parts, self.delay = parts, delay
 
-    def generate(self, text, ref_audio, ref_text, language, stream):
-        for index in range(self.parts):
+    def generate(self, text, ref_audio, ref_text, language, stream, max_tokens=None):
+        record = os.environ.get("GENTLE_SPEAK_QWEN_FAKE_RECORD")
+        if record:
+            with open(record, "a") as handle:
+                handle.write(json.dumps({"chars": len(text), "max_tokens": max_tokens, "stream": stream}) + "\n")
+        endless = os.environ.get("GENTLE_SPEAK_QWEN_FAKE_ENDLESS")  # parts never stop for texts containing this marker
+        for index in range(10**6 if endless and endless in text else self.parts):
             time.sleep(self.delay)
             yield _FakePart([0.25 * math.sin(2 * math.pi * 440 * (index * 4800 + i) / self.sample_rate) for i in range(4800)])
 
@@ -245,7 +283,16 @@ def handle_synth(engine, request):
     seq = 0
     for group in split_groups(request["text"]):
         require_out_dir(out_dir)  # a cancelled request stops here instead of synthesizing the next group
-        for pcm, rate in engine.synthesize(group, request["ref"], request["refText"]):
+        max_tokens = engine.max_tokens_for(group) if hasattr(engine, "max_tokens_for") else MAX_FRAMES
+        budget, group_seconds = audio_budget_seconds(group), 0.0
+        stream = engine.synthesize(group, request["ref"], request["refText"], max_tokens)
+        garbled = False
+        for pcm, rate in stream:
+            group_seconds += len(pcm) / 2 / rate
+            if group_seconds > budget:
+                garbled = True  # babbling: stop consuming the generator and drop this part
+                stream.close()
+                break
             require_out_dir(out_dir)
             path = os.path.join(out_dir, f"chunk-{ident}-{seq}.wav")
             try:
@@ -258,6 +305,11 @@ def handle_synth(engine, request):
                 raise
             send("chunk", id=ident, seq=seq, wav=path, seconds=seconds)
             seq += 1
+        if not garbled and group_seconds >= max_tokens / CODEC_HZ * 0.97:
+            garbled = True  # ran into the frame cap without EOS
+        if garbled:
+            log("garbled audio skipped:", len(group), "chars,", round(group_seconds, 1), "s")
+            send("warning", message="Qwen produced garbled audio for one part; skipped it")
     if seq == 0:
         raise RuntimeError("nothing to synthesize")
     send("done", id=ident)

@@ -185,3 +185,46 @@ test('a synth whose outDir is already missing gets the same quiet "outDir remove
     assert.doesNotMatch(w.stderr(), /request failed|outDir/, 'a missing outDir is not logged');
   } finally { w.child.kill(); s.close(); }
 });
+
+const FAKE_MODEL_ENV = { GENTLE_SPEAK_QWEN_FAKE: '0', GENTLE_SPEAK_QWEN_FAKE_MODEL: '1' };
+
+test('every Qwen generation is capped in proportion to its text (min(4096, max(75, tokens * 6)))', { skip }, async () => {
+  const s = scratch(); const record = join(s.dir, 'record.jsonl');
+  const w = start({ ...FAKE_MODEL_ENV, GENTLE_SPEAK_QWEN_FAKE_PARTS: '1', GENTLE_SPEAK_QWEN_FAKE_DELAY: '0', GENTLE_SPEAK_QWEN_FAKE_RECORD: record });
+  try {
+    await w.until(l => l.length >= 1);
+    w.send(synth(s, { text: 'Hola.' }));
+    await w.until(l => l.some(m => m.type === 'done'));
+    w.send(synth(s, { id: 8, text: 'Una frase de prueba. '.repeat(11).trim() })); // 230 chars, one group
+    await w.until(l => l.filter(m => m.type === 'done').length === 2);
+    const calls = readFileSync(record, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    assert.deepEqual(calls.map(c => c.max_tokens), [75, Math.ceil(230 / 3) * 6]);
+    assert.ok(calls[1].max_tokens / 12.5 <= 41, 'a 250-character group never exceeds about 40 seconds');
+    w.send({ schema, type: 'shutdown' });
+    assert.equal(await w.exited, 0);
+  } finally { w.child.kill(); s.close(); }
+});
+
+test('a group that never stops is cut, warned about and skipped; later groups still speak', { skip }, async () => {
+  const s = scratch();
+  const w = start({ ...FAKE_MODEL_ENV, GENTLE_SPEAK_QWEN_FAKE_PARTS: '1', GENTLE_SPEAK_QWEN_FAKE_DELAY: '0.002', GENTLE_SPEAK_QWEN_FAKE_ENDLESS: 'BABBLE' });
+  try {
+    await w.until(l => l.length >= 1);
+    const babble = 'BABBLE ' + 'sonido sin sentido '.repeat(12).trim() + '.'; // ~235 chars: budget ~33 s of audio
+    const fine = 'Esta parte final se dice normal. '.repeat(6).trim();
+    w.send(synth(s, { text: `${babble} ${fine}` }));
+    await w.until(l => l.some(m => m.type === 'done' || m.type === 'error'));
+    const last = w.lines.at(-1);
+    assert.deepEqual(last, { schema, type: 'done', id: 7 });
+    const warnings = w.lines.filter(m => m.type === 'warning');
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0].message, /garbled audio/);
+    const chunks = w.lines.filter(m => m.type === 'chunk');
+    const babbleSeconds = chunks.slice(0, -1).reduce((sum, c) => sum + c.seconds, 0);
+    assert.ok(babbleSeconds <= 34, `babbling group stopped within its budget (${babbleSeconds}s)`);
+    assert.equal(chunks.at(-1).seconds, 0.2, 'the next group is spoken after the skipped one');
+    assert.ok(w.lines.indexOf(warnings[0]) < w.lines.indexOf(chunks.at(-1)));
+    w.send(synth(s, { id: 9, text: 'Hola otra vez.' })); // same worker, no restart
+    await w.until(l => l.some(m => m.type === 'done' && m.id === 9));
+  } finally { w.child.kill(); s.close(); }
+});

@@ -66,6 +66,10 @@ Este mensaje significa que falló la síntesis con Qwen. Normalmente se debe a u
 2. Si persiste, comprueba con `/speak doctor` que mlx-audio y el modelo Base están instalados.
 3. Lee `~/.gentle-speak/qwen-service.log`.
 
+### Una voz Qwen hace un sonido sin sentido
+
+Una voz Qwen puede perder el hilo del texto, sobre todo con números o código densos, y seguir produciendo ruido en lugar de palabras. Ahora cada parte del texto tiene un límite proporcional a su largo; una parte cuyo audio crece mucho más de lo que su texto necesita se corta, se omite con el aviso `Qwen produced garbled audio for one part; skipped it` y se lee la siguiente. Símbolos como ≠ = − × se dicen como palabras, lo que también ayuda. Si pasa seguido, usa un modo de lectura más corto u otra voz.
+
 ### Auriculares Bluetooth
 
 La reproducción usa la frecuencia de muestreo propia del dispositivo y tolera los vaciados del búfer (xruns) que puede producir el Bluetooth. Aun así, puede que oigas pequeños cortes. Un fallo se indica con `Audio playback failed: <cause>` (falló la reproducción de audio, con su causa).

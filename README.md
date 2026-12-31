@@ -75,7 +75,7 @@ When focus is unknown, the turn is spoken in order and starts with the project n
 
 **One voice at a time.** Every playback holds a cross-process lock in `~/.gentle-speak/`, so sessions (terminals, Herdr panes, Gentle Dot) take turns and never overlap. A lock whose owner died is reclaimed. Your stop key stops only your own session.
 
-**In the background.** Automatic speech never holds the prompt: you can keep working while it talks. Sending a prompt does not cut the voice. The utterances of a session queue and play one after another, each to its end; your stop key cuts the current one and empties the queue, and turning auto-speak off drops the queued answers. The `speak` tool still waits for its own playback, so the agent's turn stays open until then.
+**In the background.** Automatic speech never holds the prompt: you can keep working while it talks. Sending a prompt does not cut the voice. The utterances of a session queue and play one after another, each to its end; your stop key or `/speak stop` cuts the current one and empties the queue, and turning auto-speak off drops the queued answers. The `speak` tool still waits for its own playback, so the agent's turn stays open until then.
 
 RPC, print, JSON and delegated child sessions never speak (except Dot's own root session, see [Gentle Dot](#gentle-dot)). `/reload` and shutdown stop audio and drop pending speech.
 

@@ -45,7 +45,7 @@ function fakeChild() {
 const homes: Array<() => void> = [];
 test.afterEach(() => { for (const close of homes.splice(0)) close(); });
 
-function session(opts: { settings?: Record<string, unknown>; complete?: (signal: AbortSignal) => Promise<string>; focus?: () => Promise<string>; qwen?: boolean; deps?: Record<string, unknown> } = {}) {
+function session(opts: { settings?: Record<string, unknown>; complete?: (signal: AbortSignal) => Promise<string>; focus?: () => Promise<string>; qwen?: boolean; desktop?: boolean; deps?: Record<string, unknown> } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'speak-background-')), scratch = join(home, 'scratch');
   mkdirSync(scratch);
   if (opts.qwen) {
@@ -54,24 +54,25 @@ function session(opts: { settings?: Record<string, unknown>; complete?: (signal:
     writeEntry(join(home, 'voices', 'custom'), 'intima', { meta: { label: 'intima' } });
   }
   writeFileSync(join(home, 'speak-settings.json'), JSON.stringify({ schema: SPEAK_SETTINGS_SCHEMA, ...DEFAULT_SPEAK_SETTINGS, enabled: true, mode: 'all', ...(opts.qwen ? { voice: 'custom:intima' } : {}), ...opts.settings }));
-  const events = new Map<string, Function>(), shortcuts = new Map<string, any>(), tools = new Map<string, any>();
+  if (opts.desktop) writeFileSync(join(home, 'instance.json'), '{}');
+  const events = new Map<string, Function>(), shortcuts = new Map<string, any>(), tools = new Map<string, any>(), commands = new Map<string, any>(), menus: string[] = [];
   const audios: Array<ReturnType<typeof fakeChild>> = [], pythons: Array<ReturnType<typeof fakeChild>> = [];
   const notes: string[] = [];
   let branch: any[] = [];
-  const ctx: any = { cwd: '/work/gentle-theme', mode: 'tui', hasUI: true, isIdle: () => true,
+  const ctx: any = { cwd: '/work/gentle-theme', mode: opts.desktop ? 'rpc' : 'tui', hasUI: true, isIdle: () => true,
     modelRegistry: { find: () => ({ provider: 'openai', id: 'gpt-5.2' }), hasConfiguredAuth: () => true, complete: async (_m: unknown, _c: unknown, o: any) => ({ content: [{ type: 'text', text: await opts.complete!(o.signal) }] }) },
     sessionManager: { getHeader: () => ({ type: 'session' }), getBranch: () => branch },
-    ui: { setStatus() {}, notify: (t: string) => notes.push(t), confirm: async () => false, select: async () => undefined, input: async () => undefined } };
-  gentleSpeak({ on: (n: string, h: Function) => events.set(n, h), registerCommand() {}, registerShortcut: (k: string, s: any) => shortcuts.set(k, s), registerTool: (t: any) => tools.set(t.name, t) } as any, home, {
+    ui: { setStatus() {}, notify: (t: string) => notes.push(t), confirm: async () => false, select: async (title: string) => { menus.push(title); return undefined; }, input: async () => undefined } };
+  gentleSpeak({ on: (n: string, h: Function) => events.set(n, h), registerCommand: (n: string, c: any) => commands.set(n, c), registerShortcut: (k: string, s: any) => shortcuts.set(k, s), registerTool: (t: any) => tools.set(t.name, t) } as any, home, {
     modelStatus: async () => ({ state: 'installed', path: '/m' }), runtimeStatus: async () => ({ state: 'installed', path: '/r' }),
     spawn: () => { const a = fakeChild(); audios.push(a); return a.child; },
     spawnQwen: () => { const p = fakeChild(); pythons.push(p); return p.child; },
-    focusCheck: opts.focus ?? (async () => 'focused'), focusPollMs: 5, lockPollMs: 5, sayAvailable: () => false, qwenTmpRoot: scratch, ...hermetic(home), ...opts.deps } as any);
+    focusCheck: opts.focus ?? (async () => 'focused'), focusPollMs: 5, lockPollMs: 5, sayAvailable: () => false, qwenTmpRoot: scratch, ...hermetic(home), ...(opts.desktop ? { env: { GENTLE_SHELL_GPUI_INSTANCE: join(home, 'instance.json') } } : {}), ...opts.deps } as any);
   const message = (text: string) => ({ role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text }] });
   const spoken = () => audios.flatMap(a => a.writes.map(w => w.text as string));
   const close = () => { events.get('session_shutdown')!({}, ctx); rmSync(home, { recursive: true, force: true }); };
   homes.push(close);
-  return { home, scratch, ctx, notes, audios, pythons, spoken,
+  return { home, scratch, ctx, notes, menus, command: (args: string) => commands.get('speak').handler(args, ctx) as Promise<void>, audios, pythons, spoken,
     /** Bounded: a handler that holds the caller fails the first test, it does not hang the others. */
     settle: (text: string) => { branch = [{ type: 'message', message: message(text) }]; return outcomeOf(Promise.resolve(events.get('agent_settled')!({ aborted: false }, ctx))); },
     stream: (text: string) => events.get('message_update')!({ message: { ...message(text), stopReason: undefined } }, ctx),
@@ -162,6 +163,21 @@ test('stop cuts the voice and empties the queue; the next answer speaks normally
   assert.deepEqual([s.spoken(), s.audios[0].child.killed >= 1, s.notes], [['Primera.'], true, []]);
   await s.settle('Nueva.'); await until(() => s.spoken().length === 2, 'speech after stop');
   assert.deepEqual(s.spoken(), ['Primera.', 'Nueva.']);
+});
+
+test('/speak stop does what the stop key does, also in a Desktop session, which has no shortcuts and no /speak menu', async () => {
+  for (const desktop of [false, true]) {
+    const s = session({ desktop });
+    await s.settle('Primera.'); await until(() => s.spoken().length === 1, 'first');
+    await s.settle('Segunda.'); await quiet(5);
+    await s.command(' Stop ');
+    await until(() => !s.lockHeld(), 'lock released'); await quiet();
+    assert.deepEqual([s.spoken(), s.audios[0].child.killed >= 1, s.menus, s.notes], [['Primera.'], true, [], []], `desktop: ${desktop}`);
+    await s.settle('Nueva.'); await until(() => s.spoken().length === 2, 'speech after stop');
+    assert.deepEqual(s.spoken(), ['Primera.', 'Nueva.']);
+    await s.command('');
+    assert.equal(s.menus.length, desktop ? 0 : 1, 'the menu stays in the terminal');
+  }
 });
 
 test('stop drops a request that waits behind a focus check, and one already kept for an unfocused pane', async () => {

@@ -1143,10 +1143,13 @@ export default function gentleSpeak(pi: ExtensionAPI, speakHome?: string, depend
     } catch { if (!stopped) ctx.ui.notify('No pude borrar la voz; nada cambió.', 'error'); }
   }
   pi.registerCommand('speak', {
-    description: 'Configure speech and explicitly install local voice and runtime (parent TUI only)',
+    description: 'Configure speech and explicitly install local voice and runtime (parent TUI only); "/speak stop" stops the voice in any session',
     async handler(args, ctx) {
+      const action = String(args ?? '').trim().toLowerCase();
+      // Not only in the terminal: a Desktop, Rex or Dot session (RPC) speaks too, but has no shortcuts and no menu to stop it with.
+      if (action === 'stop') { if (!stopped) stopAll(); return; }
       if (stopped || !parent(ctx)) return;
-      if (String(args ?? '').trim().toLowerCase() === 'doctor') { await doctorFlow(ctx); return; }
+      if (action === 'doctor') { await doctorFlow(ctx); return; }
       const settings = readSpeakSettings(settingsDir);
       const availability = await voiceAvailability(ctx); // refreshes the custom voices first
       const voices = voiceMenuEntries(fullCatalog(), availability);

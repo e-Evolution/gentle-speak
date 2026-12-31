@@ -129,7 +129,7 @@ La lectura automática nunca retiene el prompt: puedes escribir y enviar mientra
 
 Las lecturas de una sesión hacen cola. Cada una suena hasta el final, en el orden en que se pidieron, vengan de una respuesta, de la herramienta `speak`, de la tecla que lee el último mensaje o del texto copiado. En el modo `summary`, una respuesta entra en la cola cuando su resumen está escrito, después de los resúmenes de las respuestas anteriores.
 
-- La tecla de parada corta la lectura actual y vacía la cola.
+- La tecla de parada, o `/speak stop`, corta la lectura actual y vacía la cola. Las sesiones de Gentle Shell Desktop, Rex y Gentle Dot no tienen atajos: ahí usa `/speak stop`.
 - Apagar la lectura automática deja terminar la lectura actual y descarta las respuestas en cola.
 - La herramienta `speak` espera su turno y su propia reproducción, así que el turno del agente sigue abierto hasta entonces.
 

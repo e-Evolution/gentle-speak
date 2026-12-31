@@ -127,7 +127,7 @@ Automatic speech never holds the prompt: you can write and send while it talks, 
 
 The utterances of a session queue. Each one plays to its end, in the order they were asked for, whether they come from an answer, the `speak` tool, the speak-last key or copy speech. In `summary` mode an answer joins the queue once its summary is written, after the summaries of earlier answers.
 
-- Your stop key cuts the current utterance and empties the queue.
+- Your stop key, or `/speak stop`, cuts the current utterance and empties the queue. Gentle Shell Desktop, Rex and Gentle Dot sessions have no shortcuts: use `/speak stop` there.
 - Turning auto-speak off lets the current utterance end and drops the queued answers.
 - The `speak` tool waits for its turn and for its own playback, so the agent's turn stays open until then.
 

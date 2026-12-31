@@ -5,6 +5,7 @@
 ### Changes
 
 - **Utterances queue instead of cutting each other.** In a session, a new answer, `speak` call, speak-last or copied text now waits until the current utterance ends. The stop key cuts the current one and empties the queue; turning auto-speak off drops the queued answers.
+- **`/speak stop`** does what the stop key does, in any session. Gentle Shell Desktop, Rex and Gentle Dot sessions have no shortcuts, so they had no way to stop the voice.
 
 ### Fixes
 

@@ -257,3 +257,32 @@ test('a legitimate group whose audio lands just under its budget is not flagged 
     assert.equal(w.lines.filter(m => m.type === 'chunk').length, 71, 'every part was sent');
   } finally { w.child.kill(); s.close(); }
 });
+
+// Twelve invented amounts: 122 characters that take about 44 s to say, because every digit is read as a word or more.
+const AMOUNTS = '3,914.27, 12,846.35, 976.18, 45,213.86, 8,397.41, 157,692.24, 2,748.93, 63,315.72, 498.61, 21,873.34, 5,982.76, 134,725.59';
+
+test('a list of amounts is spoken whole: digits count as the words they are read as, not as one character each', { skip }, async () => {
+  const s = scratch();
+  const w = start({ ...FAKE_MODEL_ENV, GENTLE_SPEAK_QWEN_FAKE_PARTS: '220', GENTLE_SPEAK_QWEN_FAKE_DELAY: '0', GENTLE_SPEAK_QWEN_FAKE_TOKENS: '10' });
+  try {
+    await w.until(l => l.length >= 1);
+    w.send(synth(s, { text: AMOUNTS })); // 220 parts of 0.2 s = 44 s
+    await w.until(l => l.some(m => m.type === 'done' || m.type === 'error'));
+    assert.deepEqual(w.lines.at(-1), { schema, type: 'done', id: 7 });
+    assert.deepEqual(w.lines.filter(m => m.type === 'warning'), []);
+    assert.equal(w.lines.filter(m => m.type === 'chunk').length, 220, 'every part was sent');
+  } finally { w.child.kill(); s.close(); }
+});
+
+test('babble on a list of amounts is still cut, at about twice the time the amounts take', { skip }, async () => {
+  const s = scratch();
+  const w = start({ ...FAKE_MODEL_ENV, GENTLE_SPEAK_QWEN_FAKE_PARTS: '1', GENTLE_SPEAK_QWEN_FAKE_DELAY: '0', GENTLE_SPEAK_QWEN_FAKE_ENDLESS: 'BABBLE' });
+  try {
+    await w.until(l => l.length >= 1);
+    w.send(synth(s, { text: `BABBLE ${AMOUNTS}` }));
+    await w.until(l => l.some(m => m.type === 'done' || m.type === 'error'));
+    assert.equal(w.lines.filter(m => m.type === 'warning').length, 1);
+    const seconds = w.lines.filter(m => m.type === 'chunk').reduce((sum, c) => sum + c.seconds, 0);
+    assert.ok(seconds > 44 && seconds < 95, `cut after ${seconds}s`);
+  } finally { w.child.kill(); s.close(); }
+});

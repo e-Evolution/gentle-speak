@@ -43,6 +43,7 @@ FRAMES_PER_TOKEN = 6  # mlx-audio's batch heuristic: min(max_tokens, max(75, tok
 MIN_FRAMES = 75
 CHARS_PER_TOKEN = 3  # fallback token estimate when the model exposes no tokenizer
 CHARS_PER_SECOND = 14  # normal Spanish speech at speed 1; the audio budget allows about twice that duration
+DIGIT_CHARS = 7  # a digit is read as words: "3,914.27" is 8 characters and about 3.5 s of speech (measured: 5 to 9 characters per digit)
 MIN_BUDGET_SECONDS = 6.0
 FAKE = os.environ.get("GENTLE_SPEAK_QWEN_FAKE") == "1"
 FAKE_MODEL = os.environ.get("GENTLE_SPEAK_QWEN_FAKE_MODEL") == "1"
@@ -133,7 +134,8 @@ def split_groups(text, limit=GROUP_CHARS):
 
 def audio_budget_seconds(group):
     """Audio longer than this for the group's text is not speech (about twice the expected duration at speed 1)."""
-    return max(MIN_BUDGET_SECONDS, 2 * len(group) / CHARS_PER_SECOND)
+    digits = sum(char.isdigit() for char in group)
+    return max(MIN_BUDGET_SECONDS, 2 * (len(group) + digits * (DIGIT_CHARS - 1)) / CHARS_PER_SECOND)
 
 
 def max_frames_for(tokens, group):

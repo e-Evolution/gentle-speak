@@ -32,7 +32,7 @@ function spokenProse(markdown: string): string | undefined {
       continue;
     }
     // A table separator such as `--|--` is not a diff line; the normalizer drops the whole table.
-    if (fence || !/^\s*[-:| ]*\|[-:| ]*$/.test(line) && /^\s*(?:diff --git\b|index [\da-f]+\.\.[\da-f]+\b|---\s|\+\+\+\s|@@\s|\+(?:\s|\S)|-(?!\s)(?:\S)|\\ No newline)/.test(line)) continue;
+    if (fence || !(line.includes('|') && /^[-:|\s]+$/.test(line)) && /^\s*(?:diff --git\b|index [\da-f]+\.\.[\da-f]+\b|---\s|\+\+\+\s|@@\s|\+(?:\s|\S)|-(?!\s)(?:\S)|\\ No newline)/.test(line)) continue;
     lines.push(line);
   }
   return normalizeSpeech(lines.join('\n'));

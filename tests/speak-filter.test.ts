@@ -15,6 +15,7 @@ import './helpers/guard-real-home.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { filterSettledSpeech } from '../lib/speak-filter.ts';
+import { normalizeSpeech } from '../lib/speak-normalize.ts';
 
 const assistant = (text: string, stopReason = 'stop') => ({ role: 'assistant', stopReason, content: [{ type: 'text', text }] });
 const user = (text: string) => ({ role: 'user', content: [{ type: 'text', text }] });
@@ -137,4 +138,78 @@ test('< and > are spoken only between spaced operands, <= and >= always; generic
   assert.equal(spoken('Requiere Python >=3.10 y x<=5.'), 'Requiere Python mayor o igual que 3.10 y x menor o igual que 5.');
   assert.equal(spoken('Si a == b y c === d.'), 'Si a igual a b y c igual a d.');
   assert.equal(spoken('Usa Map<String, Int> y <div>hola</div>.'), 'Usa Map String, Int y div hola div.');
+});
+
+/** Each case is spoken exactly like this, and cleaning the result again changes nothing. */
+function speaks(cases: Record<string, string>): void {
+  for (const [input, expected] of Object.entries(cases)) {
+    assert.equal(normalizeSpeech(input), expected, input);
+    assert.equal(normalizeSpeech(expected), expected, `again: ${input}`);
+  }
+}
+
+test('a plus sign is said as "más"; a leading plus bullet is dropped', () => {
+  speaks({
+    '2 + 2 = 4': '2 más 2 igual a 4', '+5': 'más 5', 'a+b': 'a más b', 'Pulsa Ctrl+C (+5).': 'Pulsa Ctrl más C (más 5).',
+    '+ Una pera': 'Una pera', '- Una pera': 'Una pera', 'Probé C++ y C++20.': 'Probé C más más y C más más 20.', '10 +/- 2': '10 más o menos 2',
+    'Antes.\n+----+----+\nDespués.': 'Antes. Después.',
+  });
+});
+
+test('euros are said after the amount and a dollar sign stays where it is', () => {
+  speaks({
+    '10 €': '10 euros', '€10': '10 euros', '10€ o € 10': '10 euros o 10 euros', 'Son €1.250,50.': 'Son 1.250,50 euros.', 'Son €1 250.': 'Son 1 250 euros.',
+    '€3 millones y 3 millones €': '3 millones de euros y 3 millones de euros', 'Precio en €.': 'Precio en euros.', 'Entre €10-€20': 'Entre 10 euros-20 euros',
+    'Vale $100.': 'Vale $100.', 'US$100': 'US$100', '100 $': '100 $', '100$ y $ 100': '100$ y $ 100', '($1.250,50)': '($1.250,50)',
+    'Usa $HOME y $x$.': 'Usa HOME y x.',
+  });
+});
+
+test('ampersands, degrees and at signs are words', () => {
+  speaks({
+    'Juan & Ana': 'Juan y Ana', 'Juan &amp; Ana': 'Juan y Ana', 'R&D': 'R y D',
+    '20 °C': '20 grados centígrados', '20° C.': '20 grados centígrados.', '20ºC': '20 grados centígrados', '68°F': '68 grados Fahrenheit', 'Gira 90° ya': 'Gira 90 grados ya',
+    'ana@correo.com': 'ana arroba correo.com', '@ana': 'arroba ana', 'Gracias, @ana.': 'Gracias, arroba ana.',
+  });
+});
+
+test('< and > glued to a number are comparisons; quotes, arrows and tags keep working', () => {
+  speaks({
+    'latencia <100 ms': 'latencia menor que 100 ms', 'cobertura >90%': 'cobertura mayor que 90 por ciento', 'x<5 y x>$5': 'x menor que 5 y x mayor que $5',
+    '> Una cita': 'Una cita', '>5 peras': '5 peras', 'a ->5': 'a a 5', 'x>=5': 'x mayor o igual que 5', '<b>90</b> peras': 'b 90 b peras',
+    '- >90% listo': 'mayor que 90 por ciento listo',
+  });
+});
+
+test('a sign or comparison that starts a table cell is not taken for a bullet or a quote', () => {
+  speaks({ '| Pera | -5 | >90% | >=3 | < 7 |': 'Pera, -5, mayor que 90 por ciento, mayor o igual que 3, menor que 7.' });
+});
+
+test('a numeric date keeps its slashes', () => {
+  speaks({ 'El 30/12/2026.': 'El 30/12/2026.', '2026/12/30': '2026/12/30', '1/2/26 - 3/2/26': '1/2/26 - 3/2/26', '30/12/2026-31/12/2026': '30/12/2026-31/12/2026', '3/4': '3 de 4', 'Quedan 3 - 2': 'Quedan 3 menos 2' });
+});
+
+test('long runs of spaces are cleaned quickly and the text is still spoken', () => {
+  const gap = ' '.repeat(20_000);
+  const cases: [string, string][] = [
+    [`${gap}Hola.`, 'Hola.'], [`Hola${gap}mundo.`, 'Hola mundo.'], [`${gap}| Pera | uno${gap}dos |`, 'Pera, uno dos.'], [`Hola.\n--${gap}|x`, 'Hola. x'],
+  ];
+  for (const [input, expected] of cases) {
+    const start = performance.now();
+    const out = normalizeSpeech(input);
+    const ms = performance.now() - start;
+    assert.equal(out, expected);
+    assert.ok(ms < 1000, `${expected}: ${Math.round(ms)} ms`);
+  }
+  const start = performance.now();
+  assert.equal(spoken(`${gap}Hola.`), 'Hola.');
+  assert.ok(performance.now() - start < 1000, 'the filter is quick too');
+});
+
+test('the other operators between numbers are never dropped silently, and cleaning them twice changes nothing', () => {
+  for (const [text, said] of Object.entries({
+    '2 * 3 = 6': '2 por 3 igual a 6', '2*3': '2 por 3', 'Es *muy* claro': 'Es muy claro', '* Un punto': 'Un punto',
+    '10 ÷ 2': '10 entre 2', '10 / 2 = 5': '10 / 2 igual a 5', 'π ≈ 3': 'π aproximadamente 3', 'Tarda ~5 minutos': 'Tarda aproximadamente 5 minutos',
+    'Cuesta £10 o ¥500': 'Cuesta £10 o ¥500',
+  })) { assert.equal(normalizeSpeech(text), said, text); assert.equal(normalizeSpeech(said), said, said); }
 });

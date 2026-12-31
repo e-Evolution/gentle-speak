@@ -77,7 +77,7 @@ When focus is unknown, the turn is spoken in order and starts with the project n
 
 **In the background.** Automatic speech never holds the prompt: you can keep working while it talks. Sending a prompt does not cut the voice. The utterances of a session queue and play one after another, each to its end; your stop key or `/speak stop` cuts the current one and empties the queue, and turning auto-speak off drops the queued answers. The `speak` tool still waits for its own playback, so the agent's turn stays open until then.
 
-RPC, print, JSON and delegated child sessions never speak (except Dot's own root session, see [Gentle Dot](#gentle-dot)). `/reload` and shutdown stop audio and drop pending speech.
+RPC, print, JSON and delegated child sessions never speak, except the root session of a supported host: Gentle Dot, Gentle Shell Desktop, Rex or Herdr (see [Hosts](docs/hosts.md)). `/reload` and shutdown stop audio and drop pending speech.
 
 ## Architecture
 

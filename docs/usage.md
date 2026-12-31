@@ -30,9 +30,9 @@ It never speaks:
 - code blocks, diffs or tool output;
 - turns that call tools.
 
-Before speaking, the text is cleaned for every voice: tables are read row by row without pipes or separators, links are summarized ("un enlace a github.com"), paths become the file name, symbols such as ✅ ❌ → ≥ ≤ ≠ = < > ± × − % are converted to words ("distinto de", "igual a", "menos", "por", "más o menos"), inline code with a line reference (`File.java:12`) is said as the file name, the most common emoji are said as a short interjection (🎉 "¡genial!", 🤔 "mmm", 💡 "¡idea!"; a fixed table of about 75 common emoji), and every other emoji and decoration are removed. A dot, em dash or en dash between phrases is said as a pause, and C++, C# and F# are spoken as "C más más", "C sharp" and "F sharp".
+Before speaking, the text is cleaned for every voice: tables are read row by row without pipes or separators, links are summarized ("un enlace a github.com"), paths become the file name, symbols such as ✅ ❌ → ≥ ≤ ≠ = < > ± + × − % € ° & @ are converted to words ("distinto de", "igual a", "menos", "por", "más o menos", "euros", "grados", "arroba"), a `$` next to an amount is left as it is because it can mean pesos or dollars, numeric dates keep their slashes, inline code with a line reference (`File.java:12`) is said as the file name, the most common emoji are said as a short interjection (🎉 "¡genial!", 🤔 "mmm", 💡 "¡idea!"; a fixed table of about 75 common emoji), and every other emoji and decoration are removed. A dot, em dash or en dash between phrases is said as a pause, and C++, C# and F# are spoken as "C más más", "C sharp" and "F sharp".
 
-RPC, print, JSON and delegated child sessions never speak. The one exception is Gentle Dot's own root session; see [Gentle Dot](gentle-dot.md). Reloading or shutting down stops audio and drops pending speech.
+RPC, print, JSON and delegated child sessions never speak. The one exception is the root session of a supported host: Gentle Dot, Gentle Shell Desktop, Rex or Herdr; see [Hosts](hosts.md). Reloading or shutting down stops audio and drops pending speech.
 
 ## Modes
 

@@ -32,9 +32,9 @@ Nunca lee:
 - bloques de código, diffs ni salida de herramientas;
 - turnos que llaman a herramientas.
 
-Antes de hablar, el texto se limpia para todas las voces: las tablas se leen fila por fila sin barras ni separadores, los enlaces se resumen («un enlace a github.com»), las rutas quedan como el nombre del archivo, símbolos como ✅ ❌ → ≥ ≤ ≠ = < > ± × − % se convierten en palabras («distinto de», «igual a», «menos», «por», «más o menos»), el código en línea con una referencia de línea (`Archivo.java:12`) se dice como el nombre del archivo, los emojis más comunes se dicen como una interjección corta (🎉 «¡genial!», 🤔 «mmm», 💡 «¡idea!»; una tabla fija de unos 75 emojis comunes) y todos los demás emojis y adornos se eliminan. Un punto medio, una raya o un guion largo entre frases se dice como una pausa, y C++, C# y F# se dicen «C más más», «C sharp» y «F sharp».
+Antes de hablar, el texto se limpia para todas las voces: las tablas se leen fila por fila sin barras ni separadores, los enlaces se resumen («un enlace a github.com»), las rutas quedan como el nombre del archivo, símbolos como ✅ ❌ → ≥ ≤ ≠ = < > ± + × − % € ° & @ se convierten en palabras («distinto de», «igual a», «menos», «por», «más o menos», «euros», «grados», «arroba»), un `$` junto a un importe se deja como está porque puede significar pesos o dólares, las fechas numéricas conservan sus barras, el código en línea con una referencia de línea (`Archivo.java:12`) se dice como el nombre del archivo, los emojis más comunes se dicen como una interjección corta (🎉 «¡genial!», 🤔 «mmm», 💡 «¡idea!»; una tabla fija de unos 75 emojis comunes) y todos los demás emojis y adornos se eliminan. Un punto medio, una raya o un guion largo entre frases se dice como una pausa, y C++, C# y F# se dicen «C más más», «C sharp» y «F sharp».
 
-Las sesiones RPC, print, JSON y las sesiones hijas delegadas nunca hablan. La única excepción es la sesión raíz de Gentle Dot; consulta [Gentle Dot](gentle-dot.md). Recargar o cerrar detiene el audio y descarta la voz pendiente.
+Las sesiones RPC, print, JSON y las sesiones hijas delegadas nunca hablan. La única excepción es la sesión raíz de un anfitrión compatible: Gentle Dot, Gentle Shell Desktop, Rex o Herdr; consulta [Anfitriones](anfitriones.md). Recargar o cerrar detiene el audio y descarta la voz pendiente.
 
 ## Modos
 

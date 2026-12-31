@@ -123,6 +123,16 @@ Cuando no se sabe qué tiene el foco, el turno se lee en orden y empieza con el 
 {: .nota }
 Shift+F3, Alt+Shift+F3 y Ctrl+F3 envían `ESC[1;<modifier>R`, que es, byte a byte, la respuesta de la terminal con la posición del cursor en la fila 1. Por eso esas tres teclas, por sí solas, no cuentan como escritura. Cualquier otra tecla con modificador sí cuenta, y las demás fuentes de foco no se ven afectadas.
 
+## La voz en segundo plano
+
+La lectura automática nunca retiene el prompt: puedes escribir y enviar mientras habla, y enviar un prompt no corta la voz.
+
+Las lecturas de una sesión hacen cola. Cada una suena hasta el final, en el orden en que se pidieron, vengan de una respuesta, de la herramienta `speak`, de la tecla que lee el último mensaje o del texto copiado. En el modo `summary`, una respuesta entra en la cola cuando su resumen está escrito, después de los resúmenes de las respuestas anteriores.
+
+- La tecla de parada corta la lectura actual y vacía la cola.
+- Apagar la lectura automática deja terminar la lectura actual y descarta las respuestas en cola.
+- La herramienta `speak` espera su turno y su propia reproducción, así que el turno del agente sigue abierto hasta entonces.
+
 ## Una voz a la vez
 
 Cada reproducción toma un cerrojo entre procesos en `~/.gentle-speak/`. Las sesiones de distintas terminales, los paneles de Herdr y Gentle Dot se turnan y nunca hablan a la vez. Si el proceso que tenía el cerrojo murió, el cerrojo se recupera.

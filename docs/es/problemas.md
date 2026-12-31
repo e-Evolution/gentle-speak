@@ -79,6 +79,7 @@ La reproducción usa la frecuencia de muestreo propia del dispositivo y tolera l
 El aviso `<voice> unavailable (Audio playback failed: <cause>); speaking with the Mac voice` indica qué falló:
 
 - `output device stopped responding`: la salida dejó de pedir audio durante 3 segundos después del final de una parte, normalmente mientras cambiaba el dispositivo o se activaban unos auriculares Bluetooth. Vuelve a reproducir.
+- `the audio process stopped responding`: con una voz Qwen, el proceso de audio entero se congeló durante 150 segundos. Se cierra, la voz en cola continúa y la siguiente lectura arranca un proceso nuevo.
 - `audio part missing` o `audio part unreadable`: una parte sintetizada se borró o se dañó antes de reproducirse.
 - `no output device` o `unsupported output format`: elige otra salida en Ajustes del Sistema → Sonido.
 - `voice or audio runtime files missing` o `audio runtime could not load (<detail>)`: ejecuta `/speak doctor`. El detalle, por ejemplo `ERR_DLOPEN_FAILED`, indica por qué no cargó el módulo de audio.

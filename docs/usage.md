@@ -121,6 +121,16 @@ When focus is unknown, the turn is spoken in order and starts with the project n
 {: .note }
 Shift+F3, Alt+Shift+F3 and Ctrl+F3 send `ESC[1;<modifier>R`, which is byte for byte the terminal's cursor-position reply for row 1. Those three keys alone therefore do not count as typing. Every other modified key does, and the other focus sources are unaffected.
 
+## Speech in the background
+
+Automatic speech never holds the prompt: you can write and send while it talks, and sending a prompt does not cut the voice.
+
+The utterances of a session queue. Each one plays to its end, in the order they were asked for, whether they come from an answer, the `speak` tool, the speak-last key or copy speech. In `summary` mode an answer joins the queue once its summary is written, after the summaries of earlier answers.
+
+- Your stop key cuts the current utterance and empties the queue.
+- Turning auto-speak off lets the current utterance end and drops the queued answers.
+- The `speak` tool waits for its turn and for its own playback, so the agent's turn stays open until then.
+
 ## One voice at a time
 
 Every playback holds a cross-process lock in `~/.gentle-speak/`. Sessions in different terminals, Herdr panes and Gentle Dot take turns and never talk over each other. If the process holding the lock died, the lock is reclaimed.

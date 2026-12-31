@@ -63,7 +63,10 @@ Cada sesión de Pi carga la extensión. Cuando una respuesta termina, la extensi
 1. la filtra (consulta [Qué se lee en voz alta](uso.md#qué-se-lee-en-voz-alta));
 2. la aplaza mientras el panel no tenga el foco (consulta [Foco](uso.md#foco-con-varios-paneles));
 3. en las voces Qwen, puede que ya haya sintetizado las frases completas mientras la respuesta se generaba (consulta [Síntesis especulativa](#síntesis-especulativa));
-4. toma el cerrojo de voz durante toda la reproducción.
+4. espera a que terminen las lecturas anteriores de la misma sesión (consulta [La voz en segundo plano](uso.md#la-voz-en-segundo-plano));
+5. toma el cerrojo de voz durante toda la reproducción.
+
+Dentro del evento `agent_settled` de Pi solo se elige el texto. Pi retiene cada prompt nuevo hasta que terminan los manejadores de ese evento, así que el resto ocurre en segundo plano.
 
 Una sesión de Gentle Dot funciona igual, sin aplazamiento por foco y con el prefijo `Dot: `.
 

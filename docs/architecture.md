@@ -61,7 +61,10 @@ Each Pi session loads the extension. When an answer settles, the extension:
 1. filters it (see [What gets spoken](usage.md#what-gets-spoken));
 2. defers it while the pane does not have focus (see [Focus](usage.md#focus-with-several-panes));
 3. for Qwen voices, may already have synthesized completed sentences while the answer was streaming (see [Speculative synthesis](#speculative-synthesis));
-4. takes the voice lock for the whole playback.
+4. waits for the earlier utterances of the same session to end (see [Speech in the background](usage.md#speech-in-the-background));
+5. takes the voice lock for the whole playback.
+
+Only the choice of the text happens inside Pi's `agent_settled` event. Pi holds every new prompt until the handlers of that event return, so the rest runs in the background.
 
 A Gentle Dot session works the same way, without focus deferral and with a `Dot: ` prefix.
 

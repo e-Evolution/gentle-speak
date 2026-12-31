@@ -60,7 +60,7 @@ function harness(opts: { custom?: 'ok' | 'missing' | 'invalid'; voiceId?: string
     spawnQwen: (python: string, script: string) => { if (failures > 0) { failures--; throw new Error('spawn failed'); } const p = Object.assign(fakeChild(), { python, script }); pythons.push(p); return p.child; },
   };
   gentleSpeak({ on: (n: string, h: Function) => events.set(n, h), registerCommand() {}, registerShortcut: (k: string, s: any) => shortcuts.set(k, s), registerTool: (t: any) => tools.set(t.name, t) } as any, home, { focusCheck: async () => 'focused', sayAvailable: () => false, ...dependencies } as any);
-  const speak = (text = 'Hola mundo.') => tools.get('speak').execute('id', { text }, undefined, undefined, ctx);
+  const speak = (text = 'Hola mundo.', signal?: AbortSignal) => tools.get('speak').execute('id', { text }, signal, undefined, ctx);
   return { home, tmp, events, shortcuts, tools, notifications, pythons, audios, ctx, speak, piperSpawns, close: () => rmSync(home, { recursive: true, force: true }) };
 }
 const outDirOf = (p: { writes: any[] }) => p.writes.find(w => w.type === 'synth').outDir as string;
@@ -210,7 +210,7 @@ test('Qwen speech keeps the interactive-parent guard: non-TUI and child sessions
 });
 
 // ---- timeouts and failure paths (fake clock; no real python) ----
-const READY_MS = 180_000, IDLE_MS = 120_000;
+const READY_MS = 180_000, IDLE_MS = 120_000, PLAYBACK_MS = 150_000;
 const withClock = async (body: () => Promise<void>) => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try { await body(); } finally { mock.timers.reset(); }
@@ -222,6 +222,8 @@ const auto = (h: ReturnType<typeof harness>) => {
   return h.events.get('agent_settled')!({ aborted: false }, h.ctx) as Promise<void>;
 };
 const errorNotes = (h: ReturnType<typeof harness>) => h.notifications.filter(n => n[1] === 'error');
+/** Automatic speech plays in the background, so its failure is seen as the notification, not as the end of the handler. */
+const failed = (h: ReturnType<typeof harness>) => until(() => errorNotes(h).length > 0);
 
 test('playback time is never counted against synthesis: long playback after fast synthesis completes without a timeout', async () => {
   await withClock(async () => {
@@ -230,12 +232,14 @@ test('playback time is never counted against synthesis: long playback after fast
       const run = h.speak();
       const py = await ready(h);
       const dir = outDirOf(py);
-      for (let i = 0; i < 3; i++) py.emit({ schema: QS, type: 'chunk', id: 1, seq: i, wav: join(dir, `chunk-1-${i}.wav`), seconds: 200 });
+      for (let i = 0; i < 3; i++) py.emit({ schema: QS, type: 'chunk', id: 1, seq: i, wav: join(dir, `chunk-1-${i}.wav`), seconds: 120 });
       py.emit({ schema: QS, type: 'done', id: 1 });
       await until(() => h.audios[0]?.writes.length === 3);
-      mock.timers.tick(600_000); // 600 s of legitimate playback, far past the old 300 s utterance timeout
-      assert.equal(py.child.killed, 0);
-      for (const id of [1, 2, 3]) h.audios[0].emit({ schema: AS, type: 'done', id });
+      for (const id of [1, 2, 3]) { // 369 s of legitimate playback in the longest parts the audio worker accepts, past the old 300 s utterance timeout
+        mock.timers.tick(123_000);
+        assert.deepEqual([py.child.killed, h.audios[0].child.killed], [0, 0]);
+        h.audios[0].emit({ schema: AS, type: 'done', id });
+      }
       const result = await run;
       assert.equal(result.isError, undefined);
       assert.equal(result.content[0].text, 'Speech completed.');
@@ -262,12 +266,12 @@ async function assertRecovers(h: ReturnType<typeof harness>, pythonsBefore: numb
 }
 /** Starts an utterance and drives it to "one chunk is playing", returning what the failure assertions need. */
 async function playing(h: ReturnType<typeof harness>) {
-  const run = auto(h);
+  await auto(h);
   const py = await ready(h);
   const dir = outDirOf(py), wav = join(dir, 'chunk-1-0.wav'); writeFileSync(wav, 'RIFF');
   py.emit({ schema: QS, type: 'chunk', id: 1, seq: 0, wav, seconds: 1 });
   await until(() => h.audios[0]?.writes.length === 1);
-  return { run, py, dir, wav, audio: h.audios[0] };
+  return { py, dir, wav, audio: h.audios[0] };
 }
 const lateTrafficIgnored = (h: ReturnType<typeof harness>, py: any, dir: string, plays: number) => {
   py.emit({ schema: QS, type: 'chunk', id: 1, seq: 1, wav: join(dir, 'chunk-1-1.wav'), seconds: 1 });
@@ -280,7 +284,7 @@ test('failure: the python spawn fails -> error notification, no workers, no temp
   const leftovers = () => readdirSync(h.tmp).filter(n => n.startsWith('gentle-speak-')).length;
   const before = leftovers();
   try {
-    await auto(h);
+    await auto(h); await failed(h);
     assert.deepEqual(h.notifications, [['Qwen worker could not start.', 'error']]);
     assert.equal(h.pythons.length + h.audios.length, 0, 'no child was created');
     assert.equal(leftovers(), before, 'the private temp dir was removed');
@@ -295,9 +299,9 @@ test('failure: the worker emits error for the synth -> notified, python and audi
   await withClock(async () => {
     const h = harness();
     try {
-      const { run, py, dir, wav, audio } = await playing(h);
+      const { py, dir, wav, audio } = await playing(h);
       py.emit({ schema: QS, type: 'error', id: 1, code: 'synth' });
-      await run;
+      await failed(h);
       assert.deepEqual(errorNotes(h), [['Qwen synthesis failed. Check that mlx-audio and the model are installed (see README, "Qwen voices").', 'error']]);
       assert.equal(py.child.killed, 1);
       assert.equal(audio.child.killed, 1);
@@ -313,9 +317,9 @@ test('failure: the worker emits error for the synth -> notified, python and audi
 test('failure: the worker crashes mid-synthesis -> notified, exited python is not killed again, audio killed, chunk removed, respawns', async () => {
   const h = harness();
   try {
-    const { run, py, dir, wav, audio } = await playing(h);
+    const { py, dir, wav, audio } = await playing(h);
     py.child.emit('exit', 1, null);
-    await run;
+    await failed(h);
     assert.deepEqual(errorNotes(h), [['Qwen worker exited before speech finished.', 'error']]);
     assert.equal(py.child.killed, 0, 'an already-exited worker is not killed');
     assert.equal(audio.child.killed, 1);
@@ -331,13 +335,13 @@ test('failure: ready never arrives -> readiness timeout, python killed, no synth
   await withClock(async () => {
     const h = harness();
     try {
-      const run = auto(h);
+      await auto(h);
       await until(() => h.pythons.length === 1);
       const py = h.pythons[0];
       mock.timers.tick(READY_MS - 1);
       assert.deepEqual(h.notifications, []);
       mock.timers.tick(1);
-      await run;
+      await failed(h);
       assert.deepEqual(errorNotes(h), [['Qwen worker did not become ready.', 'error']]);
       assert.equal(py.child.killed, 1);
       assert.equal(py.writes.length, 0, 'synth is never sent');
@@ -354,14 +358,15 @@ test('failure: no chunk within the progress timeout -> timed out, killed, chunk 
   await withClock(async () => {
     const h = harness();
     try {
-      const { run, py, dir, wav, audio } = await playing(h);
+      const { py, dir, wav, audio } = await playing(h);
       mock.timers.tick(IDLE_MS - 1);
       py.emit({ schema: QS, type: 'chunk', id: 1, seq: 1, wav: join(dir, 'chunk-1-1.wav'), seconds: 1 });
       await until(() => audio.writes.length === 2);
+      audio.emit({ schema: AS, type: 'done', id: 1 }); // playback goes on: only the synthesis is stuck
       mock.timers.tick(IDLE_MS - 1);
       assert.deepEqual(h.notifications, [], 'a chunk reset the progress timer');
       mock.timers.tick(1);
-      await run;
+      await failed(h);
       assert.deepEqual(errorNotes(h), [['Qwen worker timed out.', 'error']]);
       assert.equal(py.child.killed, 1);
       assert.equal(audio.child.killed, 1);
@@ -376,9 +381,9 @@ test('failure: no chunk within the progress timeout -> timed out, killed, chunk 
 test('failure: the audio worker reports a playback error -> notified, both children killed, chunk removed, nothing more played, respawns', async () => {
   const h = harness();
   try {
-    const { run, py, dir, wav, audio } = await playing(h);
+    const { py, dir, wav, audio } = await playing(h);
     audio.emit({ schema: AS, type: 'error', id: 1, code: 'playback' });
-    await run;
+    await failed(h);
     assert.deepEqual(errorNotes(h), [['Audio playback failed.', 'error']]);
     assert.equal(py.child.killed, 1);
     assert.equal(audio.child.killed, 1);
@@ -390,13 +395,37 @@ test('failure: the audio worker reports a playback error -> notified, both child
   } finally { h.close(); }
 });
 
-test('replay: late messages of the superseded request id are ignored; the new request speaks normally', async () => {
+test('failure: the audio worker stops answering -> playback timeout, notified, both children killed and the queue goes on; every finished part re-arms it', async () => {
+  await withClock(async () => {
+    const h = harness();
+    try {
+      const { py, dir, wav, audio } = await playing(h);
+      py.emit({ schema: QS, type: 'chunk', id: 1, seq: 1, wav: join(dir, 'chunk-1-1.wav'), seconds: 1 });
+      py.emit({ schema: QS, type: 'done', id: 1 });
+      await until(() => audio.writes.length === 2);
+      const queued = h.speak('En cola.');
+      mock.timers.tick(PLAYBACK_MS - 1);
+      audio.emit({ schema: AS, type: 'done', id: 1 });
+      mock.timers.tick(PLAYBACK_MS - 1);
+      assert.deepEqual(h.notifications, [], 'a finished part reset the playback timer');
+      mock.timers.tick(1);
+      await failed(h);
+      assert.deepEqual(errorNotes(h), [['Audio playback failed: the audio process stopped responding.', 'error']]);
+      assert.deepEqual([py.child.killed, audio.child.killed, existsSync(wav)], [1, 1, false]);
+      const next = await ready(h, 1);
+      assert.equal(next.writes[0].text, 'En cola.', 'the queued utterance starts');
+      h.events.get('session_shutdown')!({}, h.ctx); await queued;
+    } finally { h.close(); }
+  });
+});
+
+test('replay: late messages of an aborted request id are ignored; the request queued behind it speaks normally', async () => {
   const h = harness();
   try {
-    const first = h.speak('Primero.');
+    const caller = new AbortController(), first = h.speak('Primero.', caller.signal);
     const py = await ready(h);
     const oldDir = outDirOf(py);
-    const second = h.speak('Segundo.');
+    const second = h.speak('Segundo.'); caller.abort();
     await until(() => py.writes.filter(w => w.type === 'synth').length === 2); // the warm synth worker is reused
     assert.equal((await first).content[0].text, 'Speech cancelled.');
     assert.equal(py.child.killed, 0);
@@ -406,7 +435,7 @@ test('replay: late messages of the superseded request id are ignored; the new re
     py.emit({ schema: QS, type: 'error', id: 1, message: 'output dir removed' });
     py.emit({ schema: QS, type: 'chunk', id: 1, seq: 5, wav: join(oldDir, 'chunk-1-5.wav'), seconds: 1 });
     py.emit({ schema: QS, type: 'done', id: 1 });
-    assert.equal(h.audios.length, 0, 'no playback was started for the superseded request');
+    assert.equal(h.audios.length, 0, 'no playback was started for the aborted request');
     const wav = join(synth.outDir, 'chunk-2-0.wav'); writeFileSync(wav, 'RIFF');
     py.emit({ schema: QS, type: 'chunk', id: 2, seq: 0, wav, seconds: 1 });
     py.emit({ schema: QS, type: 'done', id: 2 });
@@ -443,9 +472,9 @@ test('the audio worker error cause reaches the user: `Audio playback failed: <ca
   for (const [cause, text] of cases) {
     const h = harness();
     try {
-      const { run, audio } = await playing(h);
+      const { audio } = await playing(h);
       audio.emit({ schema: AS, type: 'error', id: 1, code: 'playback', ...(cause === undefined ? {} : { cause }) });
-      await run;
+      await failed(h);
       assert.deepEqual(errorNotes(h), [[text, 'error']], String(cause).slice(0, 20));
     } finally { h.close(); }
   }
@@ -520,17 +549,17 @@ test('streamed parts: a duplicate seq is rejected as invalid and the repeated pa
   } finally { h.close(); }
 });
 
-test('streamed parts + replay: parts of the superseded id that arrive mid-stream are ignored; the new id plays its own parts', async () => {
+test('streamed parts + replay: parts of an aborted id that arrive mid-stream are ignored; the id queued behind it plays its own parts', async () => {
   const h = harness();
   try {
-    const first = h.speak('Primera.');
+    const caller = new AbortController(), first = h.speak('Primera.', caller.signal);
     await until(() => h.pythons.length === 1);
     const py = h.pythons[0];
     py.emit({ schema: QS, type: 'ready' }); await until(() => py.writes.length === 1);
     const dir = outDirOf(py);
     py.emit({ schema: QS, type: 'chunk', id: 1, seq: 0, wav: join(dir, 'chunk-1-0.wav'), seconds: 2 });
     await until(() => h.audios[0]?.writes.length === 1);
-    const second = h.speak('Segunda.');
+    const second = h.speak('Segunda.'); caller.abort();
     assert.equal((await first).content[0].text, 'Speech cancelled.');
     await until(() => py.writes.length === 2);
     py.emit({ schema: QS, type: 'chunk', id: 1, seq: 1, wav: join(dir, 'chunk-1-1.wav'), seconds: 2 }); // late part of id 1
@@ -1020,4 +1049,37 @@ test('cancelling a speakPrepared that adopted a running prepare cancels it and d
     assert.equal(existsSync(b0), false);
     assert.deepEqual(d.leftovers().filter(name => name.startsWith('gentle-speak-prep-')), []);
   } finally { d.close(); }
+});
+
+test('playback timeout covers the very first part, and stop leaves no timer behind', async () => {
+  await withClock(async () => {
+    const d = direct();
+    try {
+      const wavs = await preparedMany(d, QWEN_AUDIO_WINDOW + 4);
+      const run = d.qwen.speakPrepared({ ...d.base, wavs, remainderText: '', runtime: '/rt' });
+      await tickMany(); mock.timers.tick(PLAYBACK_MS); // not one part ever finishes
+      assert.deepEqual(await Promise.race([run, tickMany()]), { ok: false, message: 'Audio playback failed: the audio process stopped responding.' });
+      assert.deepEqual([d.audios[0].child.killed, wavs.some(existsSync)], [1, false]);
+      const cleared = mock.method(globalThis, 'clearTimeout'), armed = mock.method(globalThis, 'setTimeout');
+      try {
+        const second = d.qwen.speakPrepared({ ...d.base, wavs: [join(d.root, 'x.wav')], remainderText: '', runtime: '/rt' });
+        const timer = armed.mock.calls.find(call => call.arguments[1] === PLAYBACK_MS)!.result;
+        d.qwen.stop(); await second;
+        assert.ok(cleared.mock.calls.some(call => call.arguments[0] === timer), 'the playback timer is cleared');
+      } finally { cleared.mock.restore(); armed.mock.restore(); }
+    } finally { d.close(); }
+  });
+});
+
+test('an audio worker that cannot start ends the utterance at the first prepared part: one attempt, no timer left', async () => {
+  let attempts = 0;
+  const qwen = createQwenSpeech({ spawnPython: () => fakeChild().child, spawnAudio: () => { attempts++; throw new Error('no audio'); } });
+  const armed = mock.method(globalThis, 'setTimeout'), cleared = mock.method(globalThis, 'clearTimeout');
+  try {
+    const outcome = await qwen.speakPrepared({ python: '/fake/python3', ref: '/ref.wav', refText: 'ref', speed: 1, runtime: '/rt', wavs: ['/none/a.wav', '/none/b.wav', '/none/c.wav'], remainderText: '' });
+    assert.deepEqual(outcome, { ok: false, message: 'Audio worker input failed.' });
+    assert.equal(attempts, 1);
+    const timers = armed.mock.calls.filter(call => call.arguments[1] === PLAYBACK_MS).map(call => call.result);
+    assert.deepEqual(timers.filter(timer => !cleared.mock.calls.some(call => call.arguments[0] === timer)), []);
+  } finally { armed.mock.restore(); cleared.mock.restore(); qwen.dispose(); }
 });

@@ -87,7 +87,7 @@ test('unfocused: nothing plays, then exactly once after focus arrives; polling s
 
 test('two unfocused results leave only the latest, spoken once', async () => {
   const home = sharedHome(); save(home); const s = session(home, { text: 'Primero.' }); s.state.focus = 'unfocused';
-  await s.settle(); s.state.branch = msg('Segundo.'); await s.settle(); s.state.branch = msg('Tercero.'); await s.settle();
+  await s.settle(); s.state.branch = msg('Segundo.'); await s.settle(); s.state.branch = msg('Tercero.'); await s.settle(); await checks(s);
   s.state.focus = 'focused'; await until(() => s.texts().length === 1, 'latest only');
   assert.deepEqual(s.texts(), ['Tercero.']);
   await quiet(); assert.equal(s.children.length, 1);
@@ -127,8 +127,9 @@ test('speak-last and copy speech bypass the deferral (but not the single voice)'
   await s.events.get('session_start')!({ reason: 'startup' }, s.ctx); await until(() => watchers.length === 1, 'watcher');
   s.shortcuts.get(keys.speakLast).handler(s.ctx); await until(() => s.texts().length === 1, 'speak last');
   assert.deepEqual(s.texts(), ['Resultado listo.']);
-  watchers[0].speak('copiado'); await until(() => s.children.length === 2 && s.children[1].writes.length === 1, 'copy speech');
-  assert.equal(s.children.length, 2, 'copy speech superseded the first and spoke at once');
+  watchers[0].speak('copiado'); await quiet();
+  assert.equal(s.children.length, 1, 'copy speech waits for the first to end');
+  s.finish(s.children[0]); await until(() => s.children.length === 2 && s.children[1].writes.length === 1, 'copy speech');
   assert.equal(JSON.parse(s.children[1].writes[0]).text, 'copiado');
   s.shutdown();
 });
@@ -161,7 +162,7 @@ test('stop aborts a waiting acquire and never blocks or kills another session', 
   a.shutdown(); b.shutdown();
 });
 
-test('stop releases a held lock; a new own utterance supersedes the old one and releases it', async () => {
+test('stop releases a held lock; a new own utterance waits for the old one to end and then holds the lock', async () => {
   const home = sharedHome(); save(home);
   const s = session(home);
   const p1 = s.tool('uno'); await until(() => lockHeld(home) && s.children.length === 1 && s.children[0].writes.length === 1, 'first playback');
@@ -169,8 +170,10 @@ test('stop releases a held lock; a new own utterance supersedes the old one and 
   s.shortcuts.get(keys.stop).handler(s.ctx); await p1;
   assert.equal(s.children[0].killed >= 1, true); assert.equal(lockHeld(home), false);
   const p2 = s.tool('dos'); await until(() => s.children.length === 2 && s.children[1].writes.length === 1, 'second playback');
-  const p3 = s.tool('tres'); await until(() => s.children.length === 3 && s.children[2].writes.length === 1, 'third playback');
-  assert.equal(s.children[1].killed >= 1, true); assert.equal((await p2).content[0].text, 'Speech cancelled.');
+  const p3 = s.tool('tres'); await quiet();
+  assert.deepEqual([s.children.length, s.children[1].killed], [2, 0], 'the second one is not cut');
+  s.finish(s.children[1]); assert.equal((await p2).content[0].text, 'Speech completed.');
+  await until(() => s.children.length === 3 && s.children[2].writes.length === 1, 'third playback');
   assert.equal(JSON.parse(s.children[2].writes[0]).text, 'tres'); assert.equal(lockHeld(home), true);
   s.finish(s.children[2]); await p3; await until(() => !lockHeld(home), 'lock released');
   assert.equal(lockHeld(home), false);
@@ -203,11 +206,11 @@ test('shutdown disposes the deferral, aborts a waiting acquire, releases the loc
 test('toggle off and the stop key clear the pending item', async () => {
   const home = sharedHome(); save(home);
   const s = session(home); s.state.focus = 'unfocused';
-  await s.settle();
+  await s.settle(); await checks(s, 2); // checked and kept
   s.shortcuts.get(keys.toggle).handler(s.ctx); await quiet(10);
   s.state.focus = 'focused'; await quiet();
   assert.equal(s.children.length, 0);
-  save(home); s.state.focus = 'unfocused'; await s.settle();
+  save(home); s.state.focus = 'unfocused'; await s.settle(); await checks(s, 2);
   s.shortcuts.get(keys.stop).handler(s.ctx);
   s.state.focus = 'focused'; await quiet();
   assert.equal(s.children.length, 0); s.shutdown();

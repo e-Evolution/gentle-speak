@@ -2,8 +2,15 @@
 
 ## Unreleased
 
+### Changes
+
+- **Utterances queue instead of cutting each other.** In a session, a new answer, `speak` call, speak-last or copied text now waits until the current utterance ends. The stop key cuts the current one and empties the queue; turning auto-speak off drops the queued answers.
+
 ### Fixes
 
+- **Automatic speech no longer holds the prompt.** It plays in the background: a prompt sent while an answer is being spoken runs at once instead of waiting for the end of the audio. This also covers `summary` mode, whose model call was awaited too.
+- **A Qwen answer no longer loses its last sentence.** When the audio prepared ahead ended while the last sentence was still being synthesized, the answer ended there without a notice.
+- **A frozen audio process no longer holds the queue.** If a Qwen voice's audio process stops answering for 150 seconds, it is closed with a notice and the queued speech goes on.
 - **Tables and special characters no longer stall speech.** Text is cleaned before any voice speaks it: tables are read row by row without pipes or separators, links become "un enlace a github.com", paths become the file name, symbols such as ✅ ❌ → ≥ % are converted to words, the common emoji are said as a short interjection (🎉 "¡genial!", 🚀 "¡vamos!") and other emoji and decoration are removed; separators between phrases become a pause and C++, C# and F# are spoken by name.
 - **About 80 common emoji are spoken as a short interjection.** A fixed table grouped by emotion (🤔 "mmm", 😂 "jaja", 💡 "¡idea!", 🙏 "gracias", 👀 "¡mirá!"); skin-tone and gendered variants read like their base, and any other emoji is removed.
 - **Gentle Shell Desktop speaks only the tab you are looking at.** Desktop does not set `PI_SESSION_FILE`, so every tab used to speak at once with its project prefix. The session is now matched to its tab through Pi's own session file: the active tab speaks at once, other tabs keep their latest answer until you open them, and a session that is in no tab stays quiet.

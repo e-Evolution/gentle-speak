@@ -23,6 +23,7 @@ import { hermetic } from './helpers/hermetic.ts';
 import gentleSpeak from '../extensions/gentle-speak.ts';
 import { writeEntry } from './helpers/custom-voice-fixture.ts';
 
+const until = async (predicate: () => boolean, what = 'condition') => { const end = Date.now() + 5000; while (!predicate() && Date.now() < end) await new Promise(resolve => setImmediate(resolve)); assert.ok(predicate(), `not reached: ${what}`); };
 const message = { role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'Resultado listo.' }] };
 function harness(mode = 'tui', overrides: any = {}) {
   const home = mkdtempSync(join(tmpdir(), 'speak-extension-'));
@@ -107,14 +108,14 @@ test('enabled all settled response plays sanitized prose and reports playback er
     await settled;
     assert.deepEqual(h.notifications, []);
     const failed = h.events.get('agent_settled')!({ aborted: false }, h.ctx);
-    await new Promise(resolve => setImmediate(resolve));
+    await until(() => children.length === 2, 'second playback');
     children[1].stdout.emit('data', JSON.stringify({ schema: 'gentle.speak/v1', type: 'error', id: 2 }) + '\n');
-    await failed;
+    await failed; await until(() => h.notifications.length > 0, 'failure notification');
     assert.deepEqual(h.notifications, ['Audio playback failed.']);
     const cancelled = h.events.get('agent_settled')!({ aborted: false }, h.ctx);
-    await new Promise(resolve => setImmediate(resolve));
+    await until(() => children.length === 3, 'third playback');
     h.events.get('session_shutdown')!({}, h.ctx);
-    await cancelled;
+    await cancelled; await new Promise(resolve => setTimeout(resolve, 20));
     assert.deepEqual(h.notifications, ['Audio playback failed.']);
   } finally { h.close(); }
 });
@@ -178,8 +179,7 @@ test('configured summary sends sanitized final prose and one sentence to verifie
     assert.equal(writes.length, 1);
     assert.deepEqual(JSON.parse(writes[0]), { schema: 'gentle.speak/v1', type: 'speak', id: 1, text: 'El resultado está listo.', speed: 1, runtime: '/verified/runtime', model: { root: '/verified/model', name: 'es_MX-claude-high.onnx' } });
     child.stdout.emit('data', JSON.stringify({ schema: 'gentle.speak/v1', type: 'done', id: 1 }) + '\n');
-    await settled;
-    assert.equal(modelInput.options.signal.aborted, true);
+    await settled; await until(() => modelInput.options.signal.aborted, 'the summary job ended');
   } finally { h.close(); }
 });
 
@@ -199,7 +199,7 @@ test('summary sends only sanitized final prose and shutdown aborts pending model
     h.events.get('session_shutdown')!({}, h.ctx);
     assert.equal(signal?.aborted, true);
     complete({ content: [{ type: 'text', text: 'Una frase.' }] });
-    await pending;
+    await pending; await new Promise(resolve => setTimeout(resolve, 20));
     assert.equal(created, 0);
   } finally { h.close(); }
 });
@@ -559,7 +559,7 @@ test('an unresolvable terminal or a non-fullscreen TUI notifies once and does no
   } finally { plain.close(); }
 });
 
-test('copy speech uses the current voice path and cancels playback like a manual speak', async () => {
+test('copy speech uses the current voice path and waits for the playback before it, like a manual speak', async () => {
   const writes: string[] = [];
   const children: any[] = [];
   const h = copyHarness();
@@ -584,7 +584,9 @@ test('copy speech uses the current voice path and cancels playback like a manual
     assert.equal(JSON.parse(writes[0]).model.name, 'es_ES-davefx-medium.onnx');
     watchers[0].speak('segunda');
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(children[0].killed >= 1, true, 'previous playback cancelled');
+    assert.deepEqual([children.length, children[0].killed], [1, 0], 'the previous playback is not cut');
+    children[0].stdout.emit('data', JSON.stringify({ schema: 'gentle.speak/v1', type: 'done', id: 1 }) + '\n');
+    await until(() => writes.length === 2, 'second copy');
     assert.equal(JSON.parse(writes[1]).text, 'segunda');
   } finally { g.events.get('session_shutdown')!({ reason: 'quit' }, g.ctx); g.close(); }
 });
@@ -670,7 +672,7 @@ test('Piper path: the audio worker error cause is shown as `Audio playback faile
       const settled = h.events.get('agent_settled')!({ aborted: false }, h.ctx);
       await new Promise(resolve => setImmediate(resolve));
       children[0].stdout.emit('data', JSON.stringify({ schema: 'gentle.speak/v1', type: 'error', code: 'playback', id: 1, ...extra }) + '\n');
-      await settled;
+      await settled; await until(() => h.notifications.length > 0, 'failure notification');
       assert.deepEqual(h.notifications, [text]);
     } finally { h.close(); }
   }

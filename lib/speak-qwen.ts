@@ -42,9 +42,15 @@ const MAX_LINE = 16384;
 export const QWEN_READY_TIMEOUT_MS = 180_000;
 /**
  * Bounds the wait for the next synthesis event (`chunk`, `warning`, or `done`) after `synth` was sent; every event re-arms it and
- * `done` disarms it. Playback is deliberately outside this bound: it is limited only by the audio worker's own per-chunk caps.
+ * `done` disarms it. Playback is deliberately outside this bound: see {@link QWEN_PLAYBACK_TIMEOUT_MS}.
  */
 export const QWEN_SYNTH_IDLE_TIMEOUT_MS = 120_000;
+/**
+ * Bounds the wait for the audio worker to finish the part it is playing; every finished part re-arms it. The worker already ends a part whose
+ * device stalls (3 s past its length, tried twice at most); this covers a worker that is frozen as a whole, which would hold the session's queue.
+ * Parts last a few seconds; only one longer than about 73 s that also needs that second try could reach this limit while still playing.
+ */
+export const QWEN_PLAYBACK_TIMEOUT_MS = 150_000;
 
 /**
  * Parts of one utterance sent to the audio worker before one finishes (about 16 s of ~2 s parts). The worker refuses a 65th
@@ -243,7 +249,7 @@ export function createQwenSpeech(deps: QwenSpeechDeps) {
       const pending = new Map<number, string>();
       const waiting: string[] = []; // parts not yet sent: the audio worker holds at most QWEN_AUDIO_WINDOW of them
       let settled = false, synthDone = false, nextSeq = 0;
-      let readyTimer: ReturnType<typeof setTimeout> | undefined, idleTimer: ReturnType<typeof setTimeout> | undefined;
+      let readyTimer: ReturnType<typeof setTimeout> | undefined, idleTimer: ReturnType<typeof setTimeout> | undefined, playTimer: ReturnType<typeof setTimeout> | undefined;
       const synthesizes = (initial.length === 0 && !inflight) || request.text !== '';
       const preparedDirs = new Set(initial.map(wav => dirname(wav)).filter(dir => prepDirs.has(dir)));
       let worker!: NonNullable<typeof python>;
@@ -255,6 +261,7 @@ export function createQwenSpeech(deps: QwenSpeechDeps) {
         settled = true;
         clearTimeout(idleTimer);
         clearTimeout(readyTimer);
+        clearTimeout(playTimer);
         if (sent && !synthDone && worker) cancelRemote(worker, id);
         if (worker) worker.handler = undefined;
         unsubscribe?.();
@@ -274,6 +281,10 @@ export function createQwenSpeech(deps: QwenSpeechDeps) {
       cancelCurrent = cancel;
       const disarmIdle = () => { clearTimeout(idleTimer); idleTimer = undefined; };
       const armIdle = () => { disarmIdle(); idleTimer = setTimeout(() => finish({ ok: false, message: 'Qwen worker timed out.' }), QWEN_SYNTH_IDLE_TIMEOUT_MS); };
+      const armPlayback = () => {
+        clearTimeout(playTimer);
+        playTimer = pending.size ? setTimeout(() => finish({ ok: false, message: playbackFailure('the audio process stopped responding') }), QWEN_PLAYBACK_TIMEOUT_MS) : undefined;
+      };
       const maybeDone = () => { if (synthDone && pending.size === 0 && waiting.length === 0) finish({ ok: true }); };
 
       const ensureAudio = () => {
@@ -290,15 +301,17 @@ export function createQwenSpeech(deps: QwenSpeechDeps) {
             rmSync(pending.get(reply.id)!, { force: true });
             pending.delete(reply.id);
             if (waiting.length) send(waiting.shift()!);
+            armPlayback();
             maybeDone();
           } else if (reply.type === 'error') finish({ ok: false, message: playbackFailure(reply.cause) });
         }, () => finish({ ok: false, message: 'Invalid audio worker response.' })));
         return child;
       };
-      const play = (wav: string) => { if (waiting.length || pending.size >= QWEN_AUDIO_WINDOW) waiting.push(wav); else send(wav); };
+      const play = (wav: string) => { if (settled) { rmSync(wav, { force: true }); return; } if (waiting.length || pending.size >= QWEN_AUDIO_WINDOW) waiting.push(wav); else send(wav); };
       const send = (wav: string) => {
         const pid = ++playId;
         pending.set(pid, wav);
+        if (pending.size === 1) armPlayback();
         try { ensureAudio().stdin.write(JSON.stringify({ schema: AUDIO_SCHEMA, type: 'play', id: pid, wav, speed: 1, runtime: request.runtime }) + '\n'); }
         catch { finish({ ok: false, message: 'Audio worker input failed.' }); }
       };
@@ -345,7 +358,7 @@ export function createQwenSpeech(deps: QwenSpeechDeps) {
         }
       };
       if (!synthesizes) {
-        synthDone = true;
+        synthDone = !inflight; // a sentence still in flight is part of this utterance: it must arrive before the end
         for (const wav of initial) play(wav);
         if (!inflight) { maybeDone(); return; }
       } else for (const wav of initial) play(wav);
@@ -358,7 +371,7 @@ export function createQwenSpeech(deps: QwenSpeechDeps) {
           if (settled) return;
           if (!outcome.ok) { finish({ ok: false, message: outcome.message, cancelled: outcome.cancelled }); return; }
           unsubscribe?.();
-          if (!synthesizes) { maybeDone(); return; }
+          if (!synthesizes) { synthDone = true; maybeDone(); return; }
           try { worker = python ?? startPython(request.python); } catch { finish({ ok: false, message: 'Qwen worker could not start.' }); return; }
           beginSynth();
         });

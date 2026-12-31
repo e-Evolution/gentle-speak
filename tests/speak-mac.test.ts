@@ -172,7 +172,7 @@ test('shutdown aborts say and drops it', async () => {
 
 test('toggle off drops a pending unfocused result', async () => {
   const s = setup(); s.state.focus = 'unfocused';
-  await s.settle();
+  await s.settle(); await quiet(); // checked and kept
   await s.shortcuts.get(DEFAULT_SPEAK_SETTINGS.shortcuts.toggle).handler(s.ctx);
   s.state.focus = 'focused'; await quiet();
   assert.equal(s.sayCalls.length, 0);
@@ -360,11 +360,11 @@ test('Mac unavailable (no say, or no Spanish voice) keeps today\'s errors with n
 
 test('automatic speech that falls back reports no error, and with Mac unavailable reports today\'s error', async () => {
   const s = setup({ voice: 'es_MX', piper: 'missing' }); s.setSay('ok');
-  await s.settle();
+  await s.settle(); await until(() => s.sayCalls.length === 1, 'fallback speech');
   assert.equal(s.sayCalls.length, 1);
   assert.equal(s.notes.some(([, l]) => l === 'error'), false);
   const u = setup({ voice: 'es_MX', piper: 'missing', say: false });
-  await u.settle();
+  await u.settle(); await until(() => u.notes.length > 0, 'error notification');
   assert.deepEqual(u.notes, [['Install and verify the voice and runtime with /speak first.', 'error']]);
 });
 

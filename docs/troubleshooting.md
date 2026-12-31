@@ -77,6 +77,7 @@ Playback uses the device's own sample rate and tolerates the buffer underruns (x
 The warning `<voice> unavailable (Audio playback failed: <cause>); speaking with the Mac voice` names what failed:
 
 - `output device stopped responding`: the output stopped asking for audio for 3 seconds past the end of a part, usually while the device changed or a Bluetooth headset woke up. Speak again.
+- `the audio process stopped responding`: with a Qwen voice, the whole audio process froze for 150 seconds. It is closed, the queued speech goes on, and the next one starts a new process.
 - `audio part missing` or `audio part unreadable`: a synthesized part was deleted or damaged before it played.
 - `no output device` or `unsupported output format`: choose another output in System Settings → Sound.
 - `voice or audio runtime files missing` or `audio runtime could not load (<detail>)`: run `/speak doctor`. The detail, such as `ERR_DLOPEN_FAILED`, says why the audio module did not load.

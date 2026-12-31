@@ -213,3 +213,16 @@ test('the other operators between numbers are never dropped silently, and cleani
     'Cuesta £10 o ¥500': 'Cuesta £10 o ¥500',
   })) { assert.equal(normalizeSpeech(text), said, text); assert.equal(normalizeSpeech(said), said, said); }
 });
+
+test('a slash between words is kept for the voice: only a real path is reduced to its last part', () => {
+  for (const [text, said] of Object.entries({
+    'año/mes/día': 'año/mes/día', 'Probado en macOS/Linux/Windows.': 'Probado en macOS/Linux/Windows.', 'él/ella y/o TCP/IP': 'él/ella y/o TCP/IP',
+    'Va a 100 km/h': 'Va a 100 km/h', 'Soporte 24/7': 'Soporte 24/7', 'Van 3/4': 'Van 3 de 4',
+    '/usr/local/bin': 'bin', '~/proyecto/notas': 'notas', './guiones/arranque': 'arranque', 'src/lib/módulo.ts': 'módulo.ts', 'docs/a.md:12': 'a.md',
+  })) { assert.equal(normalizeSpeech(text), said, text); assert.equal(normalizeSpeech(said), said, said); }
+});
+
+test('powers are said, and an underline of equals signs is decoration', () => {
+  assert.equal(normalizeSpeech('2^10 = 1024 y 10^-6'), '2 elevado a 10 igual a 1024 y 10 elevado a -6');
+  assert.equal(normalizeSpeech(`Título\n${'='.repeat(30)}\nTexto\n~~~~~~`), 'Título Texto');
+});

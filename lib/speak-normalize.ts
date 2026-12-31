@@ -22,14 +22,13 @@ import { EMOJI_INTERJECTIONS, EMOJI_WORDS } from './speak-emoji.ts';
 
 // Lines are trimmed and their whitespace is collapsed before any of these run, so no pattern backtracks over long runs of spaces.
 const TABLE_SEPARATOR = /^\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$/;
-const DECORATION = /^(?:-{3,}|\*{3,}|_{3,}|\+[-+=|]{2,}|[\s─-╿]+)$/;
+const DECORATION = /^(?:-{3,}|\*{3,}|_{3,}|={3,}|~{3,}|\+[-+=|]{2,}|[\s─-╿]+)$/;
 const URL = /(?:https?:\/\/|www\.)[^\s<>"'()[\]]+/giu;
-const PATH = /(?<![\w@.+\/-])((?:~|\.{1,2})?\/?(?:[\w@.+-]+\/)+)([\w@+-](?:[\w@.+-]*[\w@+-])?)((?::\d+){1,2})?/gu;
-/** Everything that is not speakable, except the slashes between numbers (dates, divisions) and a currency sign touching an amount (`$` is pesos or dollars: not translated). */
-const DATE = String.raw`(?<![\d/])(?:\d{1,2}/\d{1,2}/(?:\d{4}|\d{2})|\d{4}/\d{1,2}/\d{1,2})(?![\d/])`;
+const PATH = /(?<![\p{L}\p{N}_@.+\/-])((?:~|\.{1,2})?\/?(?:[\p{L}\p{N}_@.+-]+\/)+)([\p{L}\p{N}_@+-](?:[\p{L}\p{N}_@.+-]*[\p{L}\p{N}_@+-])?)((?::\d+){1,2})?/gu;
+/** Everything that is not speakable, except a slash between words or numbers (dates, divisions, km/h, y/o) and a currency sign touching an amount (`$` is pesos or dollars: not translated). */
 const CURRENCY = String.raw`[$£¥](?= ?-?[.,]?\d)|(?<=\d)[$£¥]|(?<=\d )[$£¥](?!\p{L})`;
-const DIVISION = String.raw`(?<=\d )/(?= \d)`;
-const DISALLOWED = new RegExp(String.raw`(${DATE}|${DIVISION}|${CURRENCY})|[^\p{L}\p{M}\p{N}\s.,;:!?¿¡'’"“”«»()\-–—…\uE000-\uE0FF]`, 'gu');
+const SLASH = String.raw`(?<=[\p{L}\p{N}])/(?=[\p{L}\p{N}])|(?<=\d )/(?= \d)`;
+const DISALLOWED = new RegExp(String.raw`(${SLASH}|${CURRENCY})|[^\p{L}\p{M}\p{N}\s.,;:!?¿¡'’"“”«»()\-–—…\uE000-\uE0FF]`, 'gu');
 /** Quote markers at the start of a line; `>=` is a comparison. */
 const QUOTE = /^\s*(?:>(?!=)\s*)*/;
 /** Bullets, headings and nested quotes; a sign or a comparison before an amount belongs to it. */
@@ -91,10 +90,9 @@ function speakLine(text: string): string {
     .replace(URL, url => { const { host, tail } = siteOf(url); return host ? `un enlace a ${host}${tail}` : tail; })
     .replace(PATH, (whole, dirs: string, base: string) => {
       if (/^[\d/-]+$/.test(whole)) return whole; // dates, ranges of dates and fractions are not paths
-      const slashes = dirs.split('/').length - 1;
-      return /^[~./]/.test(dirs) || slashes >= 2 || /\.[A-Za-z]\w*$/.test(base) ? base : whole;
+      return /^[~./]/.test(dirs) || /\.[A-Za-z]\w*$/.test(base) ? base : whole; // words joined by slashes are not a path
     })
-    .replace(/(?<![\d/])(\d+)\/(\d+)(?![\d/])/g, '$1 de $2')
+    .replace(/(?<![\d/])(?!24\/7(?!\d))(\d+)\/(\d+)(?![\d/])/g, '$1 de $2')
     .replace(ZWJ_SEQUENCE, sequence => genderVariant(sequence) ?? ' ')
     .replace(EMOJI_RUN, run => ` ${[...new Set([...run.replace(/[\uFE0F\u{1F3FB}-\u{1F3FF}]/gu, '')].map(e => EMOJI_CODES.indexOf(e)))].map(i => String.fromCharCode(0xE000 + i)).join('')} `)
     .replace(EURO_PREFIX, '$1 €').replace(/(?<=(?:mi|bi)ll(?:ón|on|ones) ?)€(?![\p{L}\p{N}])/gu, ' de euros').replace(/€(?![\p{L}\p{N}])/gu, ' euros').replace(/€/g, ' euros ')
@@ -102,7 +100,7 @@ function speakLine(text: string): string {
     .replace(/&(?!(?:nbsp|lt|gt|quot|apos|#\d+);)(?:amp;|&)*/g, ' y ').replace(/@+/g, ' arroba ')
     .replace(COMPARISON, match => match.startsWith('<') ? match.length > 2 ? match : ' menor que ' : ' mayor que ')
     .replace(/%(?![\p{L}\p{N}])/gu, ' por ciento').replace(/%/g, ' por ciento ').replace(/[✅❌]/gu, e => ` ${EMOJI_WORDS[e]} `).replace(ORPHAN_LINE, ' ').replace(/->|=>|→/g, ' a ').replace(/≥|>=/g, ' mayor o igual que ').replace(/≤|<=/g, ' menor o igual que ')
-    .replace(/!==?|≠/g, ' distinto de ').replace(/={1,3}/g, ' igual a ').replace(MINUS, ' menos ').replace(/×|(?<=\d ?)\*(?= ?\d)/g, ' por ').replace(/÷/g, ' entre ').replace(/≈|(?<![\w~/.])~ ?(?=\d)/g, ' aproximadamente ')
+    .replace(/!==?|≠/g, ' distinto de ').replace(/={1,3}/g, ' igual a ').replace(MINUS, ' menos ').replace(/×|(?<=\d ?)\*(?= ?\d)/g, ' por ').replace(/÷/g, ' entre ').replace(/(?<=[\p{L}\p{N})])\^(?=[-(]?[\p{L}\p{N}])/gu, ' elevado a ').replace(/≈|(?<![\w~/.])~ ?(?=\d)/g, ' aproximadamente ')
     .replace(/(?<=\S)\s+<\s+(?=\S)/g, ' menor que ').replace(/(?<=\S)\s+>\s+(?=\S)/g, ' mayor que ').replace(/±/g, ' más o menos ').replace(/\+/g, ' más ')
     .replace(/[\uFE0F\u200D\u20E3]/g, '').replace(DISALLOWED, (_all, kept?: string) => kept ?? ' ')
     .replace(/\(\s*\)|\[\s*\]/g, '').replace(/\s+/g, ' ')

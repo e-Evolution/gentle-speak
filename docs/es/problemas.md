@@ -68,7 +68,7 @@ Este mensaje significa que falló la síntesis con Qwen. Normalmente se debe a u
 
 ### Una voz Qwen hace un sonido sin sentido
 
-Una voz Qwen puede perder el hilo del texto, sobre todo con números o código densos, y seguir produciendo ruido en lugar de palabras. Ahora cada parte del texto tiene un límite proporcional a su largo; una parte cuyo audio crece mucho más de lo que su texto necesita se corta (cuando llega a cerca del doble de lo esperado, así que pueden oírse unos segundos de ruido) con el aviso `Qwen produced garbled audio for one part; skipped it`, y la lectura sigue con la siguiente parte. Símbolos como ≠ = − × se dicen como palabras, lo que también ayuda. Si pasa seguido, usa un modo de lectura más corto u otra voz.
+Una voz Qwen puede perder el hilo del texto, sobre todo con números o código densos, y seguir produciendo ruido en lugar de palabras. Ahora cada parte del texto tiene un límite proporcional a su largo; una parte cuyo audio crece mucho más de lo que su texto necesita se corta (cuando llega a cerca del doble de lo esperado, así que puede oírse algo de ruido, más largo en una lista de importes) con el aviso `Qwen produced garbled audio for one part; skipped it`, y la lectura sigue con la siguiente parte. Símbolos como ≠ = − × se dicen como palabras, lo que también ayuda. Si pasa seguido, usa un modo de lectura más corto u otra voz.
 
 ### Auriculares Bluetooth
 

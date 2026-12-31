@@ -768,7 +768,9 @@ export default function gentleSpeak(pi: ExtensionAPI, speakHome?: string, depend
         await Promise.race([previous, new Promise<void>(resolve => { timer = setTimeout(resolve, deps.summaryOrderMs); timer.unref?.(); })]);
         if (stopped || controller.signal.aborted || asked !== drops) return;
         const summary = filterSettledSpeech([{ role: 'assistant', stopReason: 'stop', content: response.content }], 'all');
-        if (!summary || summary.length > 240 || /[\n]/.test(summary) || /[.!?。]\s+\S/.test(summary)) return;
+        // One sentence as the model wrote it: an emoji is spoken as an interjection ("¡genial!"), which is not a second sentence.
+        const written = response.content.map(block => block.type === 'text' ? block.text : '').join(' ').replace(/[\p{Extended_Pictographic}\uFE0F\u200D\u{1F3FB}-\u{1F3FF}]/gu, '').trim();
+        if (!summary || summary.length > 240 || /[\n]/.test(summary) || /[.!?。]\s+\S/.test(written)) return;
         const line = dotSession(ctx) ? dotText(summary) : summary;
         if (unspeakable(line, ctx)) return;
         const spoken = deliver(line, ctx, controller.signal, 'summary');

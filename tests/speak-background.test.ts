@@ -235,6 +235,15 @@ test('summary mode: agent_settled returns before the model answers, and the summ
   assert.deepEqual(s.notes, []);
 });
 
+test('summary mode: an emoji around the sentence does not make it two sentences; two real sentences are still not spoken', async () => {
+  for (const [written, said] of [['🎉 El resultado está listo.', '¡genial! El resultado está listo.'], ['El resultado está listo. 🎉', 'El resultado está listo. ¡genial!'], ['Está listo. Falta publicar.', undefined]] as const) {
+    const s = session({ settings: SUMMARY, complete: async () => written });
+    await s.settle('Resultado largo.');
+    if (said) await until(() => s.spoken().length === 1, written); else await quiet();
+    assert.deepEqual(s.spoken(), said ? [said] : []);
+  }
+});
+
 test('summary mode: stop also cancels a summary the model is still writing', async () => {
   let answer!: (text: string) => void, signal!: AbortSignal;
   const s = session({ settings: SUMMARY, complete: given => { signal = given; return new Promise(resolve => { answer = resolve; }); } });
